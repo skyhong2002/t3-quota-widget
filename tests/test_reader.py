@@ -75,6 +75,19 @@ class ReaderTest(unittest.TestCase):
         ledger = r.ledger(state)
         self.assertEqual(ledger['days'][-1], {'day': '11/21', 'claude': 2, 'codex': 4, 'gemini': 6})
         self.assertEqual(ledger['yesterdayUSD'], 16)
+        self.assertIsNone(ledger['tokenDays'])
+
+    def test_token_trend_shares_the_last_14_dates_and_includes_other_sources(self):
+        labels = ['2026-12-%02d' % day for day in range(1, 17)]
+        state = {'daily': {'days': labels, 'sources': {'claude': [1] * 16},
+                           'tokens': {'claude': list(range(16)), 'codex': [0] * 15 + [3200000000],
+                                      'gemini': [0] * 15 + [400], 'local': [0] * 15 + [50]}}}
+        ledger = r.ledger(state)
+        days = ledger['tokenDays']
+        self.assertEqual([d['day'] for d in days], [d['day'] for d in ledger['days']])
+        self.assertEqual(len(days), 14)
+        self.assertEqual(days[0]['claude'], 2)
+        self.assertEqual(days[-1], {'day': '12/16', 'claude': 15, 'codex': 3200000000, 'gemini': 400, 'other': 50})
 
     def test_usage_breakdown_keeps_provider_costs_and_unpriced_tokens_separate(self):
         sources = [{'source': 'claude', 'cost_usd': 20.35, 'tokens': 3000000000},

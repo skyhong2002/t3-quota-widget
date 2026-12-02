@@ -192,6 +192,7 @@ def ledger(state):
     """Trim the dashboard state to what the widgets draw. Machine and device names only; no projects."""
     daily = state.get('daily') or {}
     series = daily.get('sources') or {}
+    token_series = daily.get('tokens')
     labels = daily.get('days', [])
     providers = ('claude', 'codex', 'gemini')
     def spend_on(values, index):
@@ -200,6 +201,14 @@ def ledger(state):
     days = [{'day': labels[i][5:].replace('-', '/'),
              **{provider: round(spend_on(series.get(provider, []), i), 2) for provider in providers}}
             for i in range(max(0, len(labels) - 14), len(labels))]
+    token_days = None
+    if token_series is not None:
+        other = token_series.keys() - providers
+        token_days = [
+            {'day': day['day'], **{provider: spend_on(token_series.get(provider, []), i) for provider in providers},
+             'other': sum(spend_on(token_series[provider], i) for provider in other)}
+            for i, day in enumerate(days, start=len(labels) - len(days))
+        ]
     yesterday = (sum(spend_on(values, len(labels) - 2) for values in series.values())
                  if len(labels) > 1 else None)
     projected = (state.get('forecast') or {}).get('subscription_value_projected') or {}
@@ -220,7 +229,7 @@ def ledger(state):
             'usage': provider_usage(state.get('sources', []), daily),
             'devices': sorted(({'name': d['name'], 'usd': round(d.get('cost_usd') or 0, 2), 'stale': bool(d.get('stale'))}
                                for d in state.get('devices', [])), key=lambda d: -d['usd']),
-            'machines': machines, 'days': days,
+            'machines': machines, 'days': days, 'tokenDays': token_days,
             'unpricedModels': len(state.get('unpriced_models') or [])}
 
 
