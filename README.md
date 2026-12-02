@@ -15,7 +15,7 @@ Native macOS desktop widgets for the Claude and Codex accounts you use in T3 Cod
 | **Antigravity · Gemini** | medium / large | T3 Code Usage Hub | Gemini 5-hour and weekly quotas for the pinned Google account. Save its email as `{"email":"user@example.com"}` in `~/Library/Application Support/T3UsageDesktop/antigravity.json`. |
 | **Claude 1–3, Codex 1–2** | medium, large | T3 Code | One account per widget, in larger type. |
 | **AI Spend** | small, medium | ComputAI | Total and per-provider costs at API list prices. Small shows today and this month. Medium adds yesterday. |
-| **AI Tokens** | small, medium | ComputAI | Total and per-provider token counts for the same periods, including cached input. |
+| **14-Day Tokens** | small, medium | ComputAI | Daily token counts by provider, including cached input. Uses the same stacked bars as 14-Day Spend. |
 | **14-Day Spend** | medium | ComputAI | Daily Claude, Codex, and Gemini spend when available. |
 | **Spend by Computer** | medium | ComputAI | This month per computer. |
 | **Machines** | medium, large | ComputAI | Which machines are online, with CPU, GPU, memory and power. |
@@ -41,7 +41,8 @@ The installer replaces this app and its background launch agent (`tw.skyhong.t3u
 The spend and machine widgets need [ComputAI](https://github.com/Sean-Hawks/computai) at `~/.local/bin/computai`.
 
 - **14-Day Spend, Spend by Computer, Machines:** these read the ComputAI dashboard's `/api/state` on `127.0.0.1:8765`, so `computai --web` has to be running. Keep it running with a launch agent.
-- **AI Spend and AI Tokens:** without the dashboard, the host falls back to the ComputAI CLI at most every 5 minutes and keeps the last good result if a run fails. The fallback shows the monthly provider breakdown and today's total spend. Daily provider breakdowns require the dashboard.
+- **AI Spend:** without the dashboard, the host falls back to the ComputAI CLI at most every 5 minutes and keeps the last good result if a run fails. The fallback shows the monthly provider breakdown and today's total spend.
+- **14-Day Tokens:** requires the dashboard's daily token totals.
 
 Every Claude home configured in T3 (proxy accounts included) is passed to ComputAI, so all accounts on this Mac are counted. Other computers come from ComputAI's own `[machines]` settings, for example `usage = pull` over SSH.
 

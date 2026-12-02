@@ -89,44 +89,97 @@ struct DeviceSpendTile: View {
 
 struct TrendTile: View {
     let entry: Entry
+    var tokens = false
+    @Environment(\.widgetFamily) var family
+
+    private var small: Bool { family == .systemSmall }
+    private var days: [Ledger.Day] { (tokens ? entry.ledger?.tokenDays : entry.ledger?.days) ?? [] }
+
     var body: some View {
         let t = entry.t
-        VStack(alignment: .leading, spacing: 6) {
-            let trailing = entry.ledger.map { t("今日 \(dollars($0.todayUSD))", "Today \(dollars($0.todayUSD))") } ?? ""
-            WidgetHeader(title: t("14 天花費", "14-Day Spend"), source: "ComputAI", trailing: trailing, updatedAt: entry.ledger?.updatedAt, date: entry.date, t: t)
-            if let days = entry.ledger?.days, !days.isEmpty {
-                let top = max(1, days.map(\.total).max() ?? 1)
+        let today = tokens ? days.last?.total : entry.ledger?.todayUSD
+        let trailing = today.map { t("今日 \(value($0))", "Today \(value($0))") } ?? ""
+        let title = tokens ? t("14 天 Token 用量", "14-Day Tokens") : t("14 天花費", "14-Day Spend")
+        VStack(alignment: .leading, spacing: small ? 4 : 6) {
+            WidgetHeader(title: title, source: small ? "" : "ComputAI", trailing: small ? "" : trailing,
+                         updatedAt: entry.ledger?.updatedAt, date: entry.date, t: t)
+            if !days.isEmpty {
+                let peak = days.map(\.total).max() ?? 0
                 let showGemini = days.contains { ($0.gemini ?? 0) > 0 }
-                GeometryReader { g in
-                    HStack(alignment: .bottom, spacing: 3) {
-                        ForEach(Array(days.enumerated()), id: \.offset) { index, day in
-                            VStack(spacing: 0) {
-                                if let gemini = day.gemini, gemini > 0 {
-                                    Rectangle().fill(Color.purple).frame(height: g.size.height * gemini / top)
-                                }
-                                Rectangle().fill(Color.cyan).frame(height: g.size.height * day.codex / top)
-                                Rectangle().fill(Color.orange).frame(height: g.size.height * day.claude / top)
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 1.5))
-                            .opacity(index == days.count - 1 ? 0.55 : 1)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        }
+                let showOther = days.contains { ($0.other ?? 0) > 0 }
+                bars(scale: max(1, peak))
+                let peakLabel = t("最高 \(value(peak))", "Peak \(value(peak))")
+                if small {
+                    legend(showGemini: showGemini, showOther: showOther)
+                    HStack(spacing: 4) {
+                        Text(trailing)
+                        Spacer(minLength: 0)
+                        Text(peakLabel)
                     }
+                    .font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
+                } else {
+                    HStack(spacing: 6) {
+                        Text(days.first?.day ?? "")
+                        Spacer()
+                        legend(showGemini: showGemini, showOther: showOther)
+                        Text(peakLabel)
+                        Spacer()
+                        Text(t("今日", "Today"))
+                    }
+                    .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 }
-                HStack(spacing: 6) {
-                    Text(days.first?.day ?? "")
-                    Spacer()
-                    HStack(spacing: 3) { Circle().fill(Color.orange).frame(width: 6, height: 6); Text("Claude") }
-                    HStack(spacing: 3) { Circle().fill(Color.cyan).frame(width: 6, height: 6); Text("Codex") }
-                    if showGemini {
-                        HStack(spacing: 3) { Circle().fill(Color.purple).frame(width: 6, height: 6); Text("Gemini") }
-                    }
-                    Text(t("最高 \(dollars(top))", "Peak \(dollars(top))"))
-                    Spacer()
-                    Text(t("今日", "Today"))
-                }.font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-            } else { NoLedger(t: t) }
+            } else if tokens, entry.ledger != nil {
+                Spacer(minLength: 0)
+                Text(t("等待每日 token 用量", "Waiting for daily token usage"))
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            } else {
+                NoLedger(t: t)
+            }
         }.containerBackground(.background, for: .widget)
+    }
+
+    private func bars(scale: Double) -> some View {
+        GeometryReader { g in
+            HStack(alignment: .bottom, spacing: small ? 2 : 3) {
+                ForEach(Array(days.enumerated()), id: \.offset) { index, day in
+                    VStack(spacing: 0) {
+                        if let other = day.other, other > 0 {
+                            Rectangle().fill(Color.secondary).frame(height: g.size.height * other / scale)
+                        }
+                        if let gemini = day.gemini, gemini > 0 {
+                            Rectangle().fill(Color.purple).frame(height: g.size.height * gemini / scale)
+                        }
+                        Rectangle().fill(Color.cyan).frame(height: g.size.height * day.codex / scale)
+                        Rectangle().fill(Color.orange).frame(height: g.size.height * day.claude / scale)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 1.5))
+                    .opacity(index == days.count - 1 ? 0.55 : 1)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                }
+            }
+        }
+    }
+
+    private func legend(showGemini: Bool, showOther: Bool) -> some View {
+        HStack(spacing: small ? 4 : 6) {
+            key("Claude", .orange)
+            key(tokens ? "GPT" : "Codex", .cyan)
+            if showGemini { key("Gemini", .purple) }
+            if showOther { key(entry.t("其他", "Other"), .secondary) }
+        }
+        .font(.system(size: small ? 9 : 10)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
+    }
+
+    private func key(_ name: String, _ color: Color) -> some View {
+        HStack(spacing: small ? 2 : 3) {
+            Circle().fill(color).frame(width: small ? 4 : 6, height: small ? 4 : 6)
+            Text(name)
+        }
+    }
+
+    private func value(_ amount: Double) -> String {
+        tokens ? amount.formatted(.number.notation(.compactName).precision(.significantDigits(1...3))) : dollars(amount)
     }
 }
 

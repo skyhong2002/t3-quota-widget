@@ -72,12 +72,14 @@ LEDGER = {
     'days': [{'day': (NOW - dt.timedelta(days=13 - i)).strftime('%m/%d'), 'claude': c, 'codex': x} for i, (c, x) in enumerate(DAYS)],
     'unpricedModels': 0,
 }
+DAILY = {'days': [(NOW - dt.timedelta(days=13 - i)).date().isoformat() for i in range(len(DAYS))],
+         'sources': {'claude': [c for c, _ in DAYS], 'codex': [x for _, x in DAYS]},
+         'tokens': {'claude': [c * 635000 for c, _ in DAYS], 'codex': [x * 3130000 for _, x in DAYS]}}
+LEDGER['tokenDays'] = reader.ledger({'daily': DAILY})['tokenDays']
 LEDGER['usage'] = reader.provider_usage(
     [{'source': 'claude', 'cost_usd': 402.1, 'tokens': 542500000},
      {'source': 'codex', 'cost_usd': 900.5, 'tokens': 3263000000}],
-    {'days': [d['day'] for d in LEDGER['days']],
-     'sources': {'claude': [c for c, _ in DAYS], 'codex': [x for _, x in DAYS]},
-     'tokens': {'claude': [c * 635000 for c, _ in DAYS], 'codex': [x * 3130000 for _, x in DAYS]}})
+    DAILY)
 SNAPSHOT = {'accounts': ACCOUNTS, 'pace': reader.pace(ACCOUNTS, now=NOW.timestamp()),
             'spend': reader.spend_from(LEDGER),
             'computai': LEDGER, 'language': 'en'}
@@ -125,8 +127,8 @@ MainActor.assumeIsolated {
         ("ai-spend-medium", M, AnyView(UsageTile(entry: e))),
         ("ai-spend-small", S, AnyView(UsageTile(entry: e, family: .systemSmall))),
         ("machines-medium", M, AnyView(MachinesTile(entry: e))),
-        ("ai-tokens-medium", M, AnyView(UsageTile(entry: e, tokens: true))),
-        ("ai-tokens-small", S, AnyView(UsageTile(entry: e, tokens: true, family: .systemSmall))),
+        ("ai-tokens-medium", M, AnyView(TrendTile(entry: e, tokens: true))),
+        ("ai-tokens-small", S, AnyView(TrendTile(entry: e, tokens: true, family: .systemSmall))),
     ]
     for (name, size, view) in widgets { save(Card(size: size, content: view).padding(8), "previews/\(name).png") }
     let cards = widgets.map { Card(size: $0.1, content: $0.2) }
