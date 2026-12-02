@@ -76,6 +76,36 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual(ledger['days'][-1], {'day': '11/21', 'claude': 2, 'codex': 4, 'gemini': 6})
         self.assertEqual(ledger['yesterdayUSD'], 16)
 
+    def test_usage_breakdown_keeps_provider_costs_and_unpriced_tokens_separate(self):
+        sources = [{'source': 'claude', 'cost_usd': 20.35, 'tokens': 3000000000},
+                   {'source': 'codex', 'cost_usd': 6.50, 'tokens': 800},
+                   {'source': 'gemini', 'cost_usd': 0, 'tokens': 100},
+                   {'source': 'local', 'cost_usd': 0, 'tokens': 3}]
+        daily = {'days': ['2026-11-30', '2026-12-01'],
+                 'sources': {'claude': [3.25, 2.35], 'codex': [0, 6.50]},
+                 'tokens': {'claude': [50, 200], 'codex': [0, 800], 'gemini': [0, 100], 'local': [0, 3]}}
+        usage = r.spend_from(r.ledger({'sources': sources, 'daily': daily}))['usage']
+        rows = {row['provider']: row for row in usage}
+        self.assertEqual(list(rows), ['total', 'claude', 'codex', 'gemini', 'other'])
+        self.assertEqual(rows['claude']['yesterday'], {'usd': 3.25, 'tokens': 50})
+        self.assertEqual(rows['gemini']['today'], {'usd': 0, 'tokens': 100})
+        self.assertEqual(rows['other']['month'], {'usd': 0, 'tokens': 3})
+        self.assertEqual(rows['total']['month'], {'usd': 26.85, 'tokens': 3000000903})
+        self.assertEqual(rows['total']['today'], {'usd': 8.85, 'tokens': 1103})
+
+    def test_fallback_and_older_dashboard_leave_unavailable_periods_blank(self):
+        month = [{'source': 'claude', 'cost_usd': 12, 'totals': {
+            'input': 80, 'cache_read': 30, 'cache_write_5m': 3,
+            'cache_write_1h': 5, 'output': 10, 'reasoning': 4}}]
+        total, claude, codex = r.provider_usage(month)
+        self.assertEqual(claude['month'], {'usd': 12, 'tokens': 128})
+        self.assertEqual(claude['today'], {'usd': None, 'tokens': None})
+        self.assertEqual(codex['month'], {'usd': 0, 'tokens': 0})
+        old_daily = {'days': ['2026-12-01'], 'sources': {'claude': [8]}}
+        _, claude, _ = r.provider_usage(month, old_daily)
+        self.assertEqual(claude['today'], {'usd': 8, 'tokens': None})
+        self.assertEqual(claude['yesterday'], {'usd': None, 'tokens': None})
+
     def test_pace_projects_every_account_from_window_start(self):
         def row(title, used, resets_in_minutes, minutes):
             return {'title': title, 'window': {'usedPercent': used, 'windowMinutes': minutes,

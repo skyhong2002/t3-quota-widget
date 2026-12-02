@@ -120,6 +120,8 @@ def spend(settings, now=None):
                   'devices': max(1, len(month.get('devices', []))),
                   'unpricedModels': len(month.get('unpriced_models', [])),
                   'updatedAt': dt.datetime.fromtimestamp(now, dt.timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')}
+        if 'sources' in month:
+            result['usage'] = provider_usage(month['sources'])
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         return cached['spend'] if cached else None
     SPEND_CACHE.parent.mkdir(parents=True, exist_ok=True)
@@ -140,6 +142,50 @@ def computai_state():
             return json.load(response)
     except (OSError, ValueError):
         return None
+
+
+def provider_usage(sources, daily=None):
+    """Today, yesterday and month by provider, with token totals independent of prices."""
+    month = {source['source']: source for source in sources}
+    daily = daily or {}
+    costs, tokens = daily.get('sources'), daily.get('tokens')
+    count = len(daily.get('days', []))
+    names = set(month) | set(costs or {}) | set(tokens or {})
+
+    def on_day(series, providers, offset):
+        if series is None or count < offset:
+            return None
+        index = count - offset
+        values = [series.get(provider, []) for provider in providers]
+        return sum(row[index] for row in values if index < len(row))
+
+    def month_tokens(provider):
+        if provider not in month:
+            return 0
+        row = month[provider]
+        if 'totals' in row:  # CLI summary uses buckets; the dashboard supplies the total.
+            return sum(row['totals'].get(key, 0) for key in
+                       ('input', 'cache_read', 'cache_write_5m', 'cache_write_1h', 'output'))
+        return row.get('tokens')
+
+    def amount(providers, offset):
+        usd = on_day(costs, providers, offset)
+        return {'usd': round(usd, 2) if usd is not None else None, 'tokens': on_day(tokens, providers, offset)}
+
+    rows = []
+    groups = [('total', names), ('claude', {'claude'}), ('codex', {'codex'}), ('gemini', {'gemini'}),
+              ('other', names - {'claude', 'codex', 'gemini'})]
+    for label, providers in groups:
+        monthly_tokens = [month_tokens(provider) for provider in providers]
+        periods = {
+            'today': amount(providers, 1),
+            'yesterday': amount(providers, 2),
+            'month': {'usd': round(sum(month.get(provider, {}).get('cost_usd') or 0 for provider in providers), 2),
+                      'tokens': None if None in monthly_tokens else sum(monthly_tokens)},
+        }
+        if label not in ('gemini', 'other') or any(value for period in periods.values() for value in period.values()):
+            rows.append({'provider': label, **periods})
+    return rows
 
 
 def ledger(state):
@@ -171,6 +217,7 @@ def ledger(state):
             'monthUSD': round(state.get('total_cost_usd') or 0, 2),
             'projectedUSD': round(sum(projected.values()), 2) if projected else None,
             'sources': [{'provider': s['source'], 'usd': round(s.get('cost_usd') or 0, 2)} for s in state.get('sources', [])],
+            'usage': provider_usage(state.get('sources', []), daily),
             'devices': sorted(({'name': d['name'], 'usd': round(d.get('cost_usd') or 0, 2), 'stale': bool(d.get('stale'))}
                                for d in state.get('devices', [])), key=lambda d: -d['usd']),
             'machines': machines, 'days': days,
@@ -213,7 +260,7 @@ def pace(accounts, now=None):
 
 def spend_from(ledger):
     return {'todayUSD': ledger['todayUSD'], 'monthUSD': ledger['monthUSD'], 'devices': max(1, len(ledger['devices'])),
-            'unpricedModels': ledger['unpricedModels'], 'updatedAt': ledger['updatedAt']}
+            'unpricedModels': ledger['unpricedModels'], 'updatedAt': ledger['updatedAt'], 'usage': ledger['usage']}
 
 
 def epoch(value):
