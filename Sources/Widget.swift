@@ -7,7 +7,18 @@ struct Reset: Codable { var resetsAt: String? }
 struct Usage: Codable { var updatedAt: String; var usageRows: [Quota] }
 struct Credits: Codable { var availableCount: Int; var nextExpiresAt: String? }
 struct Account: Codable, Identifiable { var id: String; var provider: String; var label: String; var plan: String?; var resetCredits: Credits?; var usage: Usage? }
-struct Spend: Codable { var todayUSD: Double; var monthUSD: Double; var devices: Int; var unpricedModels: Int; var updatedAt: String }
+struct Spend: Codable {
+    struct Amount: Codable { var usd: Double?; var tokens: Int64? }
+    struct ProviderUsage: Codable, Identifiable {
+        var provider: String
+        var today: Amount
+        var yesterday: Amount
+        var month: Amount
+        var id: String { provider }
+    }
+    var todayUSD: Double; var monthUSD: Double; var devices: Int; var unpricedModels: Int; var updatedAt: String
+    var usage: [ProviderUsage]?
+}
 struct Ledger: Codable {
     struct Source: Codable { var provider: String; var usd: Double }
     struct Device: Codable { var name: String; var usd: Double; var stale: Bool }
@@ -273,68 +284,132 @@ struct FixedAccountWidget: Widget {
             .supportedFamilies([.systemMedium, .systemLarge])
     }
 }
-struct SpendTile: View {
+struct UsageTile: View {
     let entry: Entry
+    var tokens = false
     @Environment(\.widgetFamily) var family
+    private var small: Bool { family == .systemSmall }
+
     var body: some View {
+        Fitted { scale in layout(scale) }.containerBackground(.background, for: .widget)
+    }
+
+    private func layout(_ s: CGFloat) -> some View {
         let t = entry.t
-        let small = family == .systemSmall
-        VStack(alignment: .leading, spacing: 4) {
-            WidgetHeader(title: t("AI 花費", "AI Spend"), source: small ? "" : "ComputAI", trailing: small ? "" : t("照 API 價格", "at API prices"),
-                         updatedAt: entry.spend?.updatedAt, date: entry.date, t: t)
+        let title = tokens ? t("AI Token 用量", "AI Tokens") : t("AI 花費", "AI Spend")
+        return VStack(alignment: .leading, spacing: 4 * s) {
+            WidgetHeader(title: title, source: small ? "" : "ComputAI",
+                         trailing: small || tokens ? "" : t("API 等值 · 美元", "API equivalent · USD"),
+                         updatedAt: entry.spend?.updatedAt, date: entry.date, t: t, s: s)
             if let spend = entry.spend {
-                Spacer(minLength: 0)
-                HStack(alignment: .lastTextBaseline, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(t("本月", "This month")).font(.system(size: 11)).foregroundStyle(.secondary)
-                        Text(dollars(spend.monthUSD)).font(.system(size: 32, weight: .bold)).minimumScaleFactor(0.6)
-                    }
-                    if !small {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(t("今日", "Today")).font(.system(size: 11)).foregroundStyle(.secondary)
-                            Text(dollars(spend.todayUSD)).font(.system(size: 22, weight: .semibold))
+                let usage = spend.usage ?? []
+                if !tokens || usage.first(where: { $0.provider == "total" })?.month.tokens != nil {
+                    Spacer(minLength: 0)
+                    VStack(alignment: .leading, spacing: 4 * s) {
+                        row("", t("今日", "Today"), t("昨日", "Yesterday"),
+                            small ? t("本月", "Month") : t("本月", "This month"), scale: s)
+                            .font(.system(size: (small ? 9 : 10) * s)).foregroundStyle(.secondary)
+                        if !tokens {
+                            row(t("合計", "Total"), money(spend.todayUSD), money(entry.ledger?.yesterdayUSD),
+                                money(spend.monthUSD), scale: s)
+                                .font(.system(size: (small ? 11 : 14) * s, weight: .semibold))
                         }
-                        if let yesterday = entry.ledger?.yesterdayUSD {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text(t("昨日", "Yesterday")).font(.system(size: 11)).foregroundStyle(.secondary)
-                                Text(dollars(yesterday)).font(.system(size: 22, weight: .semibold)).foregroundStyle(.secondary)
-                            }
+                        ForEach(usage.filter { tokens || $0.provider != "total" }) { item in
+                            row(name(item.provider, t), format(item.today), format(item.yesterday), format(item.month),
+                                scale: s, color: color(item.provider))
+                                .font(.system(size: (small ? 10 : 12) * s,
+                                              weight: item.provider == "total" ? .semibold : .medium))
                         }
                     }
-                }.monospacedDigit().lineLimit(1)
-                if small {
-                    Text(t("今日 \(dollars(spend.todayUSD))", "Today \(dollars(spend.todayUSD))")).font(.system(size: 14, weight: .semibold)).monospacedDigit()
-                }
-                Spacer(minLength: 0)
-                HStack(spacing: 3) {
-                    let time = ISO8601DateFormatter().date(from: spend.updatedAt)?.formatted(date: .omitted, time: .shortened) ?? ""
-                    if small {
-                        Text("ComputAI · \(time)")
-                    } else {
-                        if spend.devices > 1 { Text(t("\(spend.devices) 台電腦 ·", "\(spend.devices) computers ·")) }
-                        Text(t("\(time) 更新", "updated \(time)"))
-                    }
-                }.font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-                if spend.unpricedModels > 0 {
-                    Text(t("另有 \(spend.unpricedModels) 個模型未計價", "\(spend.unpricedModels) models have no price")).font(.system(size: 10)).foregroundStyle(.orange).lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                    footer(spend, t)
+                        .font(.system(size: (small ? 8 : 10) * s)).lineLimit(1).minimumScaleFactor(0.8)
+                } else {
+                    Text(t("等待 token 用量資料", "Waiting for token data"))
+                        .font(.system(size: 12 * s)).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
                 }
             } else {
                 NoLedger(t: t)
             }
-        }.containerBackground(.background, for: .widget)
+        }
+    }
+
+    @ViewBuilder private func footer(_ spend: Spend, _ t: Words) -> some View {
+        if tokens {
+            Text(t("含快取輸入", "Includes cached input")).foregroundStyle(.secondary)
+        } else if spend.unpricedModels > 0 {
+            Text(t("\(spend.unpricedModels) 個模型未計價", "\(spend.unpricedModels) models unpriced")).foregroundStyle(.orange)
+        } else if small {
+            Text(t("API 等值 · USD", "API equivalent · USD")).foregroundStyle(.secondary)
+        } else if let date = ISO8601DateFormatter().date(from: spend.updatedAt) {
+            let time = date.formatted(date: .omitted, time: .shortened)
+            let updated = t("\(time) 更新", "Updated \(time)")
+            Text(spend.devices > 1 ? t("\(spend.devices) 台電腦 · \(updated)", "\(spend.devices) computers · \(updated)") : updated)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func row(_ label: String, _ today: String, _ yesterday: String, _ month: String,
+                     scale s: CGFloat, color: Color = .primary) -> some View {
+        HStack(spacing: (small ? 4 : 8) * s) {
+            Text(label).foregroundStyle(color).frame(width: (small ? 39 : 78) * s, alignment: .leading)
+            Text(today).frame(maxWidth: .infinity, alignment: .trailing)
+            if !small { Text(yesterday).frame(maxWidth: .infinity, alignment: .trailing) }
+            Text(month).frame(maxWidth: .infinity, alignment: .trailing)
+        }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.72)
+    }
+
+    private func money(_ value: Double?) -> String {
+        guard let value else { return "–" }
+        return "$" + value.formatted(.number.precision(.fractionLength(small && abs(value) >= 1000 ? 0 : 2)))
+    }
+
+    private func format(_ amount: Spend.Amount) -> String {
+        if !tokens { return money(amount.usd) }
+        guard let count = amount.tokens else { return "–" }
+        return count.formatted(.number.notation(.compactName).precision(.significantDigits(1...3)))
+    }
+
+    private func name(_ provider: String, _ t: Words) -> String {
+        switch provider {
+        case "claude": "Claude"
+        case "codex": small ? "GPT" : "GPT / Codex"
+        case "gemini": "Gemini"
+        case "other": t("其他", "Other")
+        default: t("合計", "Total")
+        }
+    }
+
+    private func color(_ provider: String) -> Color {
+        switch provider {
+        case "claude": .orange
+        case "codex": .cyan
+        case "gemini": .purple
+        default: .primary
+        }
     }
 }
 struct SpendWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "T3Spend", provider: Provider()) { SpendTile(entry: $0) }
+        StaticConfiguration(kind: "T3Spend", provider: Provider()) { UsageTile(entry: $0) }
             .configurationDisplayName("AI 花費 · AI Spend")
-            .description("資料來源：ComputAI。本月、今日與昨日的 Claude、Codex、Gemini 用量，以 API 價格換算，涵蓋每台電腦。")
+            .description("各台電腦的 Claude、GPT／Codex、Gemini 花費，以 API 費率換算。")
+            .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+struct TokenWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "ComputAITokens", provider: Provider()) { UsageTile(entry: $0, tokens: true) }
+            .configurationDisplayName("AI Token 用量 · AI Tokens")
+            .description("各台電腦的 Claude、GPT／Codex、Gemini token 用量，含快取輸入。")
             .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
 struct ComputAIWidgets: WidgetBundle {
     var body: some Widget {
         SpendWidget()
+        TokenWidget()
         PaceWidget()
         TrendWidget()
         DeviceSpendWidget()

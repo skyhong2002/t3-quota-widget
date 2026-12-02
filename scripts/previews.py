@@ -56,7 +56,8 @@ ACCOUNTS = [
 DAYS = [(31, 120), (0, 210), (64, 390), (88, 254), (47, 105), (0, 160), (12, 230),
         (119, 303), (81, 190), (31, 205), (90, 235), (240, 244), (118, 410), (22, 96)]
 LEDGER = {
-    'updatedAt': at(-1), 'todayUSD': 118.4, 'yesterdayUSD': 528.3, 'monthUSD': 1302.6, 'projectedUSD': 11240.0,
+    'updatedAt': at(-1), 'todayUSD': sum(DAYS[-1]), 'yesterdayUSD': sum(DAYS[-2]),
+    'monthUSD': 1302.6, 'projectedUSD': 11240.0,
     'sources': [{'provider': 'claude', 'usd': 402.1}, {'provider': 'codex', 'usd': 900.5}],
     'devices': [{'name': 'studio', 'usd': 612.4, 'stale': False}, {'name': 'laptop', 'usd': 388.0, 'stale': False},
                 {'name': 'gpu-box', 'usd': 206.1, 'stale': False}, {'name': 'mini', 'usd': 96.1, 'stale': False},
@@ -71,8 +72,14 @@ LEDGER = {
     'days': [{'day': (NOW - dt.timedelta(days=13 - i)).strftime('%m/%d'), 'claude': c, 'codex': x} for i, (c, x) in enumerate(DAYS)],
     'unpricedModels': 0,
 }
+LEDGER['usage'] = reader.provider_usage(
+    [{'source': 'claude', 'cost_usd': 402.1, 'tokens': 542500000},
+     {'source': 'codex', 'cost_usd': 900.5, 'tokens': 3263000000}],
+    {'days': [d['day'] for d in LEDGER['days']],
+     'sources': {'claude': [c for c, _ in DAYS], 'codex': [x for _, x in DAYS]},
+     'tokens': {'claude': [c * 635000 for c, _ in DAYS], 'codex': [x * 3130000 for _, x in DAYS]}})
 SNAPSHOT = {'accounts': ACCOUNTS, 'pace': reader.pace(ACCOUNTS, now=NOW.timestamp()),
-            'spend': {'todayUSD': LEDGER['todayUSD'], 'monthUSD': LEDGER['monthUSD'], 'devices': 4, 'unpricedModels': 0, 'updatedAt': at(-1)},
+            'spend': reader.spend_from(LEDGER),
             'computai': LEDGER, 'language': 'en'}
 
 # Each widget at its macOS desktop size; the gallery places them in three columns.
@@ -115,16 +122,18 @@ MainActor.assumeIsolated {
         ("spend-14-day-medium", M, AnyView(TrendTile(entry: e))),
         ("spend-by-computer-medium", M, AnyView(DeviceSpendTile(entry: e))),
         ("machines-large", L, AnyView(MachinesTile(entry: e, family: .systemLarge))),
-        ("ai-spend-medium", M, AnyView(SpendTile(entry: e))),
-        ("ai-spend-small", S, AnyView(SpendTile(entry: e, family: .systemSmall))),
+        ("ai-spend-medium", M, AnyView(UsageTile(entry: e))),
+        ("ai-spend-small", S, AnyView(UsageTile(entry: e, family: .systemSmall))),
         ("machines-medium", M, AnyView(MachinesTile(entry: e))),
+        ("ai-tokens-medium", M, AnyView(UsageTile(entry: e, tokens: true))),
+        ("ai-tokens-small", S, AnyView(UsageTile(entry: e, tokens: true, family: .systemSmall))),
     ]
     for (name, size, view) in widgets { save(Card(size: size, content: view).padding(8), "previews/\(name).png") }
     let cards = widgets.map { Card(size: $0.1, content: $0.2) }
     let gallery = HStack(alignment: .top, spacing: 20) {
         VStack(spacing: 20) { cards[0]; cards[1]; cards[2] }
         VStack(spacing: 20) { cards[3]; cards[4]; cards[5] }
-        VStack(alignment: .leading, spacing: 20) { cards[6]; cards[7]; HStack(spacing: 20) { cards[8]; Spacer(minLength: 0) } }
+        VStack(alignment: .leading, spacing: 20) { cards[6]; cards[7]; cards[10]; HStack(spacing: 20) { cards[8]; cards[11] } }
     }
     .padding(28)
     .background(LinearGradient(colors: [Color(red: 0.16, green: 0.18, blue: 0.27), Color(red: 0.09, green: 0.09, blue: 0.12)], startPoint: .topLeading, endPoint: .bottomTrailing))

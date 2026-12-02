@@ -60,7 +60,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             var spend = published["spend"] as? [String: Any] ?? [:]
             spend.removeValue(forKey: "updatedAt")
             let ledger = published["computai"] as? [String: Any] ?? [:]
-            try reload(["T3Spend", "ComputAITrend", "ComputAIDeviceSpend"],
+            try reload(["T3Spend", "ComputAITokens", "ComputAITrend", "ComputAIDeviceSpend"],
                        when: ["spend": spend, "days": ledger["days"] ?? NSNull(),
                               "devices": ledger["devices"] ?? NSNull(), "yesterdayUSD": ledger["yesterdayUSD"] ?? NSNull(),
                               "language": published["language"] ?? NSNull()],
