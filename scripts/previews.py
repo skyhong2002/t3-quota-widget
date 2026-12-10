@@ -53,6 +53,17 @@ ACCOUNTS = [
             [row('primary', 'Weekly', 61, 8400, WEEK)], credits=(1, 37000)),
 ]
 
+# Two cards for the README's "when data goes stale" section: one filled in by a usage hub after T3's own
+# check stopped, and one nothing can refresh, which says why.
+hub = account('claude', 'team@example.com', 'Claude Team Subscription',
+              [row('five_hour', 'Session', 40, 29, 300), row('seven_day', 'Weekly', 53, 6060, WEEK)])
+hub['usage']['source'] = 'hub'
+signed_out = account('claude', 'old-laptop@example.com', 'Claude Max Subscription',
+                     [row('seven_day', 'Weekly', 76, -13 * 1440, WEEK), row('fable', 'Weekly · Fable', 58, -13 * 1440, WEEK)])
+signed_out['usage']['updatedAt'] = at(-13 * 1440)
+signed_out['staleReason'] = 'signedOut'
+STATES = [hub, signed_out]
+
 DAYS = [(31, 120), (0, 210), (64, 390), (88, 254), (47, 105), (0, 160), (12, 230),
         (119, 303), (81, 190), (31, 205), (90, 235), (240, 244), (118, 410), (22, 96)]
 LEDGER = {
@@ -82,7 +93,7 @@ LEDGER['usage'] = reader.provider_usage(
     DAILY)
 SNAPSHOT = {'accounts': ACCOUNTS, 'pace': reader.pace(ACCOUNTS, now=NOW.timestamp()),
             'spend': reader.spend_from(LEDGER),
-            'computai': LEDGER, 'language': 'en'}
+            'computai': LEDGER, 'language': 'en', 'states': STATES}
 
 # Each widget at its macOS desktop size; the gallery places them in three columns.
 MAIN = r'''
@@ -95,6 +106,8 @@ let out = URL(fileURLWithPath: CommandLine.arguments[2])
 let now = ISO8601DateFormatter().date(from: CommandLine.arguments[3])!
 let e = Entry(date: now, accounts: snap.accounts, pace: snap.pace ?? [], spend: snap.spend, ledger: snap.computai, language: "en")
 let single = SingleEntry(date: now, account: snap.accounts.first, language: "en")
+struct States: Codable { var states: [Account] }
+let states = try! JSONDecoder().decode(States.self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))).states
 let S = CGSize(width: 170, height: 170), M = CGSize(width: 364, height: 170), L = CGSize(width: 364, height: 382)
 
 struct Card<V: View>: View {
@@ -131,6 +144,12 @@ MainActor.assumeIsolated {
         ("ai-tokens-small", S, AnyView(TrendTile(entry: e, tokens: true, family: .systemSmall))),
     ]
     for (name, size, view) in widgets { save(Card(size: size, content: view).padding(8), "previews/\(name).png") }
+    let pair = HStack(spacing: 16) {
+        ForEach(Array(states.enumerated()), id: \.offset) { _, account in
+            Card(size: M, content: SingleTile(entry: SingleEntry(date: now, account: account, language: "en")))
+        }
+    }
+    save(pair.padding(8), "previews/account-states-medium.png")
     let cards = widgets.map { Card(size: $0.1, content: $0.2) }
     let gallery = HStack(alignment: .top, spacing: 20) {
         VStack(spacing: 20) { cards[0]; cards[1]; cards[2] }
