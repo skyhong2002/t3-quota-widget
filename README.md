@@ -49,6 +49,7 @@ There is no menu bar item and no dashboard window. A small background app reads 
 | **14-Day Tokens** | small, medium | ComputAI | Daily tokens by provider, cached input included, in the same stacked bars as 14-Day Spend. |
 | **Spend by Computer** | medium | ComputAI | This month's spend per computer. |
 | **Machines** | medium, large | ComputAI | Which machines are online, with CPU, GPU, memory and power. |
+| **Upstream** | small, medium | ComputAI | From an AI gateway's log: success rate, provider overload (everyone sees it) and 429s on your own accounts over the last two hours. Medium adds 24 hourly bars and the most affected models. |
 
 <table>
   <tr>
@@ -66,6 +67,10 @@ There is no menu bar item and no dashboard window. A small background app reads 
   <tr>
     <td><img src="docs/previews/spend-by-computer-medium.png" alt="Spend by Computer, medium"><br><b>Spend by Computer</b>: this month per machine, from ComputAI's device ledger.</td>
     <td><img src="docs/previews/machines-large.png" alt="Machines, large"><br><b>Machines</b>: online state and live load for each machine. CPU at 80% or above and memory at 90% or above turn orange.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/previews/upstream-medium.png" alt="Upstream, medium"><br><b>Upstream</b>: orange is the provider being full, red is your own accounts being rate-limited, grey is the gateway's cooldown answering first.</td>
+    <td><img src="docs/previews/upstream-small.png" alt="Upstream, small"><br><b>Upstream</b>, small: the verdict, success rate and the three counts.</td>
   </tr>
 </table>
 
@@ -91,7 +96,8 @@ The installer copies **T3 帳號額度 Widget.app** to `/Applications` and regis
 
 The spend and machine widgets need [ComputAI](https://github.com/Sean-Hawks/computai) at `~/.local/bin/computai`.
 
-- **14-Day Spend, 14-Day Tokens, Spend by Computer, Machines:** these read the ComputAI dashboard's `/api/state` on `127.0.0.1:8765`, so `computai --web` must be running. A launch agent can keep it running.
+- **14-Day Spend, 14-Day Tokens, Spend by Computer, Machines, Upstream:** these read the ComputAI dashboard's `/api/state` on `127.0.0.1:8765`, so `computai --web` must be running. A launch agent can keep it running.
+- **Upstream:** also needs `gateway_log` set on the machine that runs the gateway in ComputAI's `config.ini` (see ComputAI's manual).
 - **AI Spend:** without the dashboard, the app runs the ComputAI CLI instead, at most once every 5 minutes, and keeps the last good result if a run fails. In that mode, AI Spend shows only the monthly breakdown by provider and today's total.
 
 Every Claude home configured in T3, proxy accounts included, is passed to ComputAI, so all accounts on this Mac are counted. Other computers come from ComputAI's own `[machines]` settings.
