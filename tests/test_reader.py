@@ -4,26 +4,85 @@ spec = importlib.util.spec_from_file_location('reader', pathlib.Path(__file__).r
 r = importlib.util.module_from_spec(spec); spec.loader.exec_module(r)
 class ReaderTest(unittest.TestCase):
     def test_agy_card_only_reads_the_pinned_accounts_gemini_windows(self):
-        settings = {'usageLimitSources': {r.AGY_HUB: {'enabled': True}}}
         email = 'pinned@example.test'
         limits = {'checkedAt': '2026-11-21T00:00:00Z', 'windows': [
             {'id': '3p-5h', 'usedPercent': 87},
+            {'id': 'gemini-weekly', 'usedPercent': 12},
             {'id': 'gemini-5h', 'usedPercent': 30, 'windowDurationMins': 300,
              'resetsAt': '2026-11-21T05:00:00.000Z'},
-            {'id': 'gemini-weekly', 'usedPercent': 12},
             {'id': 'gemini-argon-wtu-weekly', 'usedPercent': 15},
         ]}
         target = {'driver': 'antigravity', 'id': f'antigravity-{email}.json', 'usageLimits': limits}
         other = dict(target, id='antigravity-other@example.test.json')
-        with tempfile.TemporaryDirectory() as directory, patch.object(r, 'LAST_GOOD', pathlib.Path(directory)/'last-good.json'):
-            with patch.object(r, 't3_usage_sources', return_value=[{'id': r.AGY_HUB, 'accounts': [other, target]}]):
-                account = r.agy_account(settings, email)
-            self.assertEqual((account['provider'], account['label']), ('agy', email))
-            rows = account['usage']['usageRows']
-            self.assertEqual([(row['title'], row['percentLeft']) for row in rows], [('Session', 70), ('Weekly', 88)])
-            self.assertEqual(rows[0]['window']['resetsAt'], '2026-11-21T05:00:00Z')
-            with patch.object(r, 't3_usage_sources', return_value=[{'id': r.AGY_HUB, 'accounts': [dict(target, email='other@example.test')]}]):
-                self.assertNotIn('usage', r.agy_account(settings, email))
+        account = r.agy_account({}, email, [other, target])
+        self.assertEqual((account['provider'], account['label']), ('agy', email))
+        rows = account['usage']['usageRows']
+        self.assertEqual([(row['title'], row['percentLeft']) for row in rows], [('Session', 70), ('Weekly', 88)])
+        self.assertEqual(rows[0]['window']['resetsAt'], '2026-11-21T05:00:00Z')
+        self.assertNotIn('usage', r.agy_account({}, email, [dict(target, email='other@example.test')]))
+
+    def test_agy_prefers_the_newer_of_t3_and_the_hub_and_explains_missing_access(self):
+        email = 'pinned@example.test'
+        settings = {'providerInstances': {'pinned-antigravity': {'driver': 'antigravity', 'enabled': True, 'displayName': email}}}
+        hub = [{'driver': 'antigravity', 'email': email, 'usageLimits': {
+            'checkedAt': '2026-11-20T00:00:00Z', 'windows': [{'id': 'gemini-5h', 'usedPercent': 10}]}}]
+        with tempfile.TemporaryDirectory() as directory, patch.object(r, 'CACHE', pathlib.Path(directory)):
+            cache = r.CACHE / 'pinned-antigravity.json'
+            cache.write_text(json.dumps({'usageLimits': {'checkedAt': '2026-12-10T00:00:00Z', 'windows': [], 'needsUsageAccess': True}}))
+            account = r.agy_account(settings, email, hub)
+            self.assertEqual((account['staleReason'], account['usage']['source']), ('usageAccess', 'hub'))
+            cache.write_text(json.dumps({'usageLimits': {'checkedAt': '2026-12-10T00:00:00Z',
+                                                         'windows': [{'id': 'gemini-weekly', 'usedPercent': 40}]}}))
+            account = r.agy_account(settings, email, hub)
+            self.assertNotIn('staleReason', account)
+            self.assertNotIn('source', account['usage'])
+            self.assertEqual(account['usage']['usageRows'][0]['percentLeft'], 60)
+
+    def test_signed_out_account_is_filled_in_by_a_hub_that_still_reads_it(self):
+        config = {'providerInstances': {'claude-work': {'driver': 'claudeAgent', 'displayName': 'Me@Example.test', 'enabled': True}}}
+        windows = [{'id': 'seven_day', 'label': 'Weekly', 'usedPercent': 47, 'resetsAt': '2026-12-14T00:00:00Z'}]
+        hub = [{'driver': 'codex', 'email': 'me@example.test', 'usageLimits': {'checkedAt': '2026-12-10T00:00:00Z', 'windows': windows}},
+               {'driver': 'claudeAgent', 'email': 'me@example.test', 'usageLimits': {'checkedAt': '2026-12-10T00:00:00Z', 'windows': windows}}]
+        with tempfile.TemporaryDirectory() as directory, patch.object(r, 'CACHE', pathlib.Path(directory)):
+            cache = r.CACHE / 'claude-work.json'
+            cache.write_text(json.dumps({'driver': 'claudeAgent', 'status': 'error', 'auth': {'status': 'unauthenticated'}}))
+            account = r.account('claude-work', config, hub)
+            self.assertEqual(account['staleReason'], 'signedOut')
+            self.assertEqual((account['usage']['source'], account['usage']['updatedAt']), ('hub', '2026-12-10T00:00:00Z'))
+            self.assertEqual(account['usage']['usageRows'][0]['percentLeft'], 53)
+            self.assertNotIn('usage', r.account('claude-work', config, hub[:1]), 'only the same driver counts')
+            limited = [dict(hub[1], usageLimits={'checkedAt': '2026-12-10T00:00:00Z', 'windows': [],
+                                                 'unavailable': {'reason': 'probeFailed', 'message': 'refused (HTTP 429).'}})]
+            self.assertEqual(r.account('claude-work', config, limited)['staleReason'], 'signedOut', 'the local cause comes first')
+            # A fresher local check wins over an older hub read; an older local one does not.
+            cache.write_text(json.dumps({'driver': 'claudeAgent', 'auth': {'email': 'me@example.test', 'label': 'Max'},
+                                         'usageLimits': {'checkedAt': '2026-12-11T00:00:00Z', 'windows': windows}}))
+            self.assertNotIn('source', r.account('claude-work', config, hub)['usage'])
+            cache.write_text(json.dumps({'driver': 'claudeAgent', 'auth': {'email': 'me@example.test', 'label': 'Max'},
+                                         'usageLimits': {'checkedAt': '2026-12-01T00:00:00Z', 'windows': windows}}))
+            account = r.account('claude-work', config, hub)
+            self.assertEqual((account['plan'], account['usage']['source']), ('Max', 'hub'))
+            self.assertNotIn('staleReason', account)
+            self.assertEqual(r.account('claude-work', config, limited)['staleReason'], 'rateLimited')
+
+    def test_hub_is_read_at_most_every_ttl_and_reused_when_t3_is_down(self):
+        settings = {'usageLimitSources': {'hub': {'enabled': True}}}
+        sources = [{'id': 'hub', 'accounts': [{'id': 'claude-x.json', 'driver': 'claudeAgent', 'email': 'me@example.test',
+                                               'plan': 'Claude', 'models': ['m'], 'usageLimits': {
+                    'checkedAt': '2026-12-10T00:00:00Z', 'windows': [],
+                    'resetCredits': {'availableCount': 1, 'nextCreditId': 'secret-ish'}}}]}]
+        with tempfile.TemporaryDirectory() as directory, patch.object(r, 'HUB_CACHE', pathlib.Path(directory)/'hub.json'):
+            self.assertEqual(r.hub_accounts({}, now=1000), [])
+            with patch.object(r, 't3_usage_sources', return_value=sources) as read:
+                first = r.hub_accounts(settings, now=1000)
+                r.hub_accounts(settings, now=1000 + r.HUB_TTL - 1)
+                self.assertEqual(read.call_count, 1)
+            self.assertEqual(first[0]['email'], 'me@example.test')
+            self.assertNotIn('models', first[0])
+            self.assertEqual(first[0]['usageLimits']['resetCredits'], {'availableCount': 1})
+            self.assertEqual(r.HUB_CACHE.stat().st_mode & 0o777, 0o600)
+            with patch.object(r, 't3_usage_sources', side_effect=ConnectionRefusedError()):
+                self.assertEqual(r.hub_accounts(settings, now=1000 + r.HUB_TTL), first)
 
     def test_identity_gate_and_reset_metadata(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -125,7 +184,9 @@ class ReaderTest(unittest.TestCase):
                     'resetsAt': r.utc(1000 * 60 + resets_in_minutes * 60)}}
         accounts = [{'provider': 'claude', 'label': 'me@example.test', 'plan': 'Claude Max Subscription',
                      'usage': {'updatedAt': 'x', 'usageRows': [row('Session', 50, 200, 300), row('Weekly · Fable', 10, 5000, 10080),
-                                                               row('Weekly', 100, 60, 10080), row('Weekly', 1, 10079, 10080)]}},
+                                                               row('Weekly', 100, 60, 10080), row('Weekly', 1, 10079, 10080),
+                                                               row('Weekly', 30, 0, 10080)]}},
+                    {'provider': 'agy', 'label': 'old', 'usage': {'updatedAt': 'x', 'usageRows': [row('Session', 5, -1, 300)]}},
                     {'provider': 'codex', 'label': 'other', 'usage': None}]
         p = r.pace(accounts, now=1000 * 60)
         self.assertEqual(len(p), 1)
@@ -146,6 +207,8 @@ class ReaderTest(unittest.TestCase):
                 self.assertFalse(r.should_nudge(fresh, now=10000))
                 self.assertTrue(r.should_nudge([{'label': 'no usage'}], now=10000), 'every T3 check failed')
                 self.assertTrue(r.should_nudge(stale, now=10000))
+                explained = fresh + [{'staleReason': 'usageAccess', 'usage': {'updatedAt': r.utc(0)}}]
+                self.assertFalse(r.should_nudge(explained, now=10000), 'a refresh cannot fix a known reason')
                 r.record_nudge(10000, 'started')
                 self.assertFalse(r.should_nudge(stale, now=10600))
                 self.assertTrue(r.should_nudge(stale, now=10601))
@@ -160,6 +223,12 @@ class ReaderTest(unittest.TestCase):
                 newer = dict(good, usage={'updatedAt': r.utc(2000), 'usageRows': []})
                 self.assertEqual(r.keep_last_good([newer]), [newer])
                 self.assertEqual(r.LAST_GOOD.stat().st_mode & 0o777, 0o600)
+                # A failed check keeps its reason on the old quota; a hub read without a plan keeps the saved one.
+                self.assertEqual(r.keep_last_good([{'id': 'a', 'label': 'x', 'staleReason': 'signedOut'}]),
+                                 [dict(newer, staleReason='signedOut')])
+                from_hub = {'id': 'a', 'label': 'x', 'staleReason': 'signedOut', 'usage': {'updatedAt': r.utc(3000), 'usageRows': []}}
+                self.assertEqual(r.keep_last_good([from_hub])[0]['plan'], 'Max')
+                self.assertNotIn('staleReason', json.loads(r.LAST_GOOD.read_text())['a'])
             finally: r.LAST_GOOD = old
     def test_ws_call_sends_one_rpc_and_reads_its_exit(self):
         server = socket.socket(); server.bind(('127.0.0.1', 0)); server.listen(1); seen = {}

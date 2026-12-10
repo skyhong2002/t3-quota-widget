@@ -18,8 +18,9 @@ CACHE = ROOT / '.t3/caches'
 SETTINGS = ROOT / '.t3/userdata/settings.json'
 SOURCES = ('claude-nycu', 'claudeAgent', 'claude-cs14', 'codex-nycu', 'codex')
 AGY_ACCOUNT = ROOT / 'Library/Application Support/T3UsageDesktop/antigravity.json'
-AGY_HUB = 'cliproxy-sky-mini'
-AGY_SOURCE_TTL = 240
+AGY_WINDOWS = {'gemini-5h': 'Session', 'gemini-weekly': 'Weekly'}
+HUB_CACHE = ROOT / 'Library/Application Support/T3UsageDesktop/hub-quotas.json'
+HUB_TTL = 240   # each read issues and revokes a T3 session, so not on every 30-second snapshot
 COMPUTAI = ROOT / '.local/bin/computai'
 SPEND_CACHE = ROOT / 'Library/Application Support/T3UsageDesktop/spend.json'
 SPEND_EVERY = 300
@@ -39,27 +40,17 @@ def iso(value):
     return parsed.astimezone(dt.timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
 
 
-def account(source, settings):
-    config = settings['providerInstances'][source]
-    provider = 'codex' if config['driver'] == 'codex' else 'claude'
-    expected = config.get('displayName', '').strip().lower()
-    pin = provider + '/t3:' + hashlib.sha256((source + ':' + expected).encode()).hexdigest()
-    result = {'id': pin, 'provider': provider, 'label': config['displayName']}
-    if not config.get('enabled'):
-        return result
-    data = json.loads((CACHE / (source + '.json')).read_text())
-    if data.get('driver') != config['driver'] or data.get('auth', {}).get('email', '').strip().lower() != expected:
-        return result
-    limits = data.get('usageLimits', {})
-    result['plan'] = data.get('auth', {}).get('label') or data.get('auth', {}).get('type')
-    credits = limits.get('resetCredits', {})
-    count = credits.get('availableCount')
-    if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
-        result['resetCredits'] = {'availableCount': count}
-        if credits.get('nextExpiresAt'):
-            result['resetCredits']['nextExpiresAt'] = iso(credits['nextExpiresAt'])
+def usage_from(provider, limits, titles=None):
+    """Quota rows from a T3 usageLimits block, or None when it reports none.
+    titles keeps only those window ids, in that order, under those names."""
+    if not limits.get('checkedAt'):
+        return None
+    windows = limits.get('windows') or []
+    if titles is not None:
+        reported = {window.get('id'): window for window in windows}
+        windows = [dict(reported[key], label=title) for key, title in titles.items() if key in reported]
     usage = {'provider': provider, 'updatedAt': iso(limits['checkedAt']), 'dailyUsage': [], 'usageRows': []}
-    for window in limits.get('windows', []):
+    for window in windows:
         used = window.get('usedPercent')
         if isinstance(used, bool) or not isinstance(used, (int, float)) or not math.isfinite(used) or not 0 <= used <= 100:
             continue
@@ -77,7 +68,70 @@ def account(source, settings):
             usage['secondary'] = rate
         elif 'tertiary' not in usage:
             usage['tertiary'] = rate
-    if usage['usageRows']:
+    return usage if usage['usageRows'] else None
+
+
+def credits_from(limits):
+    credits = limits.get('resetCredits') or {}
+    count = credits.get('availableCount')
+    if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+        return None
+    result = {'availableCount': count}
+    if credits.get('nextExpiresAt'):
+        result['nextExpiresAt'] = iso(credits['nextExpiresAt'])
+    return result
+
+
+def hub_reason(limits):
+    """Why a hub could not read an account, as a code the widget can explain."""
+    message = (limits.get('unavailable') or {}).get('message') or ''
+    return 'rateLimited' if '429' in message else None
+
+
+def newer(candidate, current):
+    """True when candidate should replace current. The first source stays while it keeps up (T3 checks
+    every 5 minutes), so a card does not switch back and forth between two sources that are both fresh."""
+    return bool(candidate) and (not current or epoch(candidate['updatedAt']) - epoch(current['updatedAt']) > NUDGE_AFTER)
+
+
+def account(source, settings, hub=()):
+    """One T3 account. T3's own check comes first; when that fails (signed out here, or not refreshed),
+    a usage hub that still reads the same account fills in, so the card keeps updating on its own."""
+    config = settings['providerInstances'][source]
+    provider = 'codex' if config['driver'] == 'codex' else 'claude'
+    expected = config.get('displayName', '').strip().lower()
+    pin = provider + '/t3:' + hashlib.sha256((source + ':' + expected).encode()).hexdigest()
+    result = {'id': pin, 'provider': provider, 'label': config['displayName']}
+    if not config.get('enabled'):
+        return result
+    try:
+        data = json.loads((CACHE / (source + '.json')).read_text())
+    except (OSError, ValueError):
+        data = {}
+    auth = data.get('auth') or {}
+    usage = None
+    if data.get('driver') == config['driver'] and (auth.get('email') or '').strip().lower() == expected:
+        limits = data.get('usageLimits') or {}
+        result['plan'] = auth.get('label') or auth.get('type')
+        credits = credits_from(limits)
+        if credits:
+            result['resetCredits'] = credits
+        usage = usage_from(provider, limits)
+    elif data.get('driver') == config['driver'] and auth.get('status') == 'unauthenticated':
+        result['staleReason'] = 'signedOut'
+    for entry in hub:
+        if entry.get('driver') != config['driver'] or (entry.get('email') or '').strip().lower() != expected:
+            continue
+        limits = entry.get('usageLimits') or {}
+        remote = usage_from(provider, limits)
+        if newer(remote, usage):
+            usage = dict(remote, source='hub')
+            credits = credits_from(limits)
+            if credits:
+                result['resetCredits'] = credits
+        elif not remote and 'staleReason' not in result and hub_reason(limits):
+            result['staleReason'] = hub_reason(limits)
+    if usage:
         result['usage'] = usage
     return result
 
@@ -248,7 +302,9 @@ def pace(accounts, now=None):
             if not rate.get('resetsAt') or not rate.get('windowMinutes'):
                 continue
             length = rate['windowMinutes'] * 60
-            resets_in = max(0.0, dt.datetime.fromisoformat(rate['resetsAt'].replace('Z', '+00:00')).timestamp() - now)
+            resets_in = dt.datetime.fromisoformat(rate['resetsAt'].replace('Z', '+00:00')).timestamp() - now
+            if resets_in <= 0:
+                continue   # reset since it was read; the old percentage no longer says anything
             elapsed = max(0.0, length - resets_in)
             used = rate['usedPercent']
             runs_out = None
@@ -282,7 +338,8 @@ def should_nudge(accounts, now=None):
     now = time.time() if now is None else now
     # No quota at all means every T3 check failed (or never ran); nothing else would retry, so that is stale too.
     # A failed account keeps its last good quota, so its old updatedAt counts here.
-    checked = [epoch(a['usage']['updatedAt']) for a in accounts if a.get('usage')] or [0]
+    # An account with a known reason (signed out here, usage access off) is not something a refresh can fix.
+    checked = [epoch(a['usage']['updatedAt']) for a in accounts if a.get('usage') and not a.get('staleReason')] or [0]
     if now - min(checked) <= NUDGE_AFTER:
         return False
     try:
@@ -307,10 +364,15 @@ def keep_last_good(accounts):
         saved = {}
     result = []
     for account in accounts:
+        previous = saved.get(account['id']) or {}
         if account.get('usage'):
-            saved[account['id']] = account
-        elif account['id'] in saved:
-            account = saved[account['id']]
+            # A hub reports a generic plan name or none; keep the one T3 last saw.
+            if not account.get('plan') and previous.get('plan'):
+                account = dict(account, plan=previous['plan'])
+            saved[account['id']] = {key: value for key, value in account.items() if key != 'staleReason'}
+        elif previous:
+            reason = account.get('staleReason')
+            account = dict(previous, staleReason=reason) if reason else previous
         result.append(account)
     LAST_GOOD.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile('w', dir=LAST_GOOD.parent, delete=False) as tmp:
@@ -455,58 +517,87 @@ def t3_usage_sources():
         t3('auth', 'session', 'revoke', issued['sessionId'])
 
 
-def agy_account(settings, email, now=None):
+def hub_accounts(settings, now=None):
+    """Quota of every account the enabled usage hubs (CLI Proxy) read, at most every HUB_TTL seconds.
+    Only ids, emails, plans and quota windows are kept. When T3 cannot be reached, the last read is reused;
+    its checkedAt still shows how old it is."""
+    if not any(source.get('enabled') for source in (settings.get('usageLimitSources') or {}).values()):
+        return []
+    now = time.time() if now is None else now
+    try:
+        cached = json.loads(HUB_CACHE.read_text())
+    except (OSError, ValueError):
+        cached = None
+    if cached and 0 <= now - cached.get('checkedEpoch', 0) < HUB_TTL:
+        return cached['accounts']
+    try:
+        sources = t3_usage_sources()
+        accounts = []
+        for source in sources:
+            for entry in source.get('accounts') or []:
+                limits = entry.get('usageLimits') or {}
+                kept = {key: limits[key] for key in ('checkedAt', 'windows', 'unavailable', 'needsUsageAccess') if key in limits}
+                credits = limits.get('resetCredits')
+                if isinstance(credits, dict):
+                    kept['resetCredits'] = {key: credits[key] for key in ('availableCount', 'nextExpiresAt') if key in credits}
+                accounts.append({'hub': source.get('id'), 'id': entry.get('id'), 'driver': entry.get('driver'),
+                                 'email': entry.get('email'), 'plan': entry.get('plan'), 'usageLimits': kept})
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
+        return cached['accounts'] if cached else []
+    HUB_CACHE.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile('w', dir=HUB_CACHE.parent, delete=False) as tmp:
+        json.dump({'checkedEpoch': now, 'accounts': accounts}, tmp)
+    os.chmod(tmp.name, 0o600)
+    os.replace(tmp.name, HUB_CACHE)
+    return accounts
+
+
+def agy_account(settings, email, hub=()):
+    """The pinned Antigravity account: from T3's own Antigravity provider when it has usage access,
+    otherwise from a usage hub that holds the same Google account, whichever checked last."""
     expected = email.strip().lower()
     pin = 'agy/t3:' + hashlib.sha256(expected.encode()).hexdigest()
     result = {'id': pin, 'provider': 'agy', 'label': email}
-    if not settings.get('usageLimitSources', {}).get(AGY_HUB, {}).get('enabled'):
-        return result
-    now = time.time() if now is None else now
-    try:
-        saved = json.loads(LAST_GOOD.read_text()).get(pin)
-        if saved and now - epoch(saved['usage']['updatedAt']) < AGY_SOURCE_TTL:
-            return saved
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    try:
-        sources = t3_usage_sources()
-        matching = [a for s in sources if s['id'] == AGY_HUB for a in s['accounts']
-                    if a['driver'] == 'antigravity' and
-                    (a['email'].lower() == expected if a.get('email') else
-                     a['id'].lower() == f'antigravity-{expected}.json')]
-        if len(matching) != 1:
-            return result
-        limits = matching[0]['usageLimits']
-        if limits.get('unavailable'):
-            return result
-        reported = {window['id']: window for window in limits['windows']}
-        rows = []
-        for key, title in [('gemini-5h', 'Session'), ('gemini-weekly', 'Weekly')]:
-            if key not in reported:
-                continue
-            window = reported[key]
-            used = window.get('usedPercent')
-            if isinstance(used, bool) or not isinstance(used, (int, float)) or not 0 <= used <= 100:
-                continue
-            rate = {'usedPercent': used}
-            if window.get('resetsAt'):
-                rate['resetsAt'] = iso(window['resetsAt'])
-            if window.get('windowDurationMins'):
-                rate['windowMinutes'] = window['windowDurationMins']
-            rows.append({'id': key, 'title': title, 'percentLeft': 100 - used, 'window': rate})
-        if rows:
-            result['usage'] = {'provider': 'agy', 'updatedAt': iso(limits['checkedAt']),
-                               'dailyUsage': [], 'usageRows': rows}
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-        pass
+    usage = None
+    for source, config in (settings.get('providerInstances') or {}).items():
+        if config.get('driver') != 'antigravity' or not config.get('enabled') or \
+                (config.get('displayName') or '').strip().lower() != expected:
+            continue
+        try:
+            limits = json.loads((CACHE / (source + '.json')).read_text()).get('usageLimits') or {}
+        except (OSError, ValueError, AttributeError):
+            continue
+        if limits.get('needsUsageAccess'):
+            result['staleReason'] = 'usageAccess'
+        try:
+            native = usage_from('agy', limits, AGY_WINDOWS)
+        except (KeyError, ValueError, TypeError):
+            native = None
+        if newer(native, usage):
+            usage = native
+    for entry in hub:
+        if entry.get('driver') != 'antigravity':
+            continue
+        if not ((entry.get('email') or '').lower() == expected if entry.get('email') else
+                (entry.get('id') or '').lower() == 'antigravity-%s.json' % expected):
+            continue
+        try:
+            remote = usage_from('agy', entry.get('usageLimits') or {}, AGY_WINDOWS)
+        except (KeyError, ValueError, TypeError):
+            continue
+        if newer(remote, usage):
+            usage = dict(remote, source='hub')
+    if usage:
+        result['usage'] = usage
     return result
 
 
 def build_snapshot(settings):
     accounts = []
+    hub = hub_accounts(settings)
     for source in SOURCES:
         try:
-            accounts.append(account(source, settings))
+            accounts.append(account(source, settings, hub))
         except (OSError, ValueError, KeyError, TypeError):
             config = settings.get('providerInstances', {}).get(source, {})
             expected = config.get('displayName', source)
@@ -515,7 +606,7 @@ def build_snapshot(settings):
     try:
         email = json.loads(AGY_ACCOUNT.read_text())['email'].strip()
         if email:
-            accounts.append(agy_account(settings, email))
+            accounts.append(agy_account(settings, email, hub))
     except (OSError, ValueError, KeyError, AttributeError, TypeError):
         pass
     try:
