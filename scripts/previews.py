@@ -87,6 +87,12 @@ DAILY = {'days': [(NOW - dt.timedelta(days=13 - i)).date().isoformat() for i in 
          'sources': {'claude': [c for c, _ in DAYS], 'codex': [x for _, x in DAYS]},
          'tokens': {'claude': [c * 635000 for c, _ in DAYS], 'codex': [x * 3130000 for _, x in DAYS]}}
 LEDGER['tokenDays'] = reader.ledger({'daily': DAILY})['tokenDays']
+OVER = [0, 0, 1, 0, 3, 2, 0, 0, 0, 1, 4, 2, 0, 0, 6, 11, 9, 4, 30, 96, 140, 118, 102, 61]
+LEDGER['upstream'] = reader.upstream({
+    'state': 'overloaded', 'busy': 5,
+    'recent': {'success_pct': 93.4, 'overloaded': 163, 'limited': 0, 'refused': 4},
+    'hours': [{'overloaded': o, 'limited': 1 if i in (19, 20) else 0, 'refused': 3 if i == 15 else 0} for i, o in enumerate(OVER)],
+    'models': [{'model': 'gpt-6.2-sol', 'overloaded': 402, 'limited': 2}, {'model': 'gpt-6-luna', 'overloaded': 188, 'limited': 0}]})
 LEDGER['usage'] = reader.provider_usage(
     [{'source': 'claude', 'cost_usd': 402.1, 'tokens': 542500000},
      {'source': 'codex', 'cost_usd': 900.5, 'tokens': 3263000000}],
@@ -142,6 +148,8 @@ MainActor.assumeIsolated {
         ("machines-medium", M, AnyView(MachinesTile(entry: e))),
         ("ai-tokens-medium", M, AnyView(TrendTile(entry: e, tokens: true))),
         ("ai-tokens-small", S, AnyView(TrendTile(entry: e, tokens: true, family: .systemSmall))),
+        ("upstream-medium", M, AnyView(UpstreamTile(entry: e))),
+        ("upstream-small", S, AnyView(UpstreamTile(entry: e, family: .systemSmall))),
     ]
     for (name, size, view) in widgets { save(Card(size: size, content: view).padding(8), "previews/\(name).png") }
     let pair = HStack(spacing: 16) {

@@ -281,6 +281,105 @@ struct PaceTile: View {
     }
 }
 
+struct UpstreamTile: View {
+    let entry: Entry
+    @Environment(\.widgetFamily) var family
+    private var small: Bool { family == .systemSmall }
+
+    var body: some View {
+        let t = entry.t
+        let u = entry.ledger?.upstream
+        VStack(alignment: .leading, spacing: small ? 4 : 6) {
+            WidgetHeader(title: t("上游狀態", "Upstream"), source: small ? "" : "ComputAI",
+                         trailing: small ? "" : u.map { stateText($0.state, t) } ?? "",
+                         trailingColor: u.map { stateColor($0.state) } ?? .secondary,
+                         updatedAt: entry.ledger?.updatedAt, date: entry.date, t: t)
+            if let u {
+                if small {
+                    Text(stateText(u.state, t)).font(.system(size: 11, weight: .semibold)).foregroundStyle(stateColor(u.state)).lineLimit(1).minimumScaleFactor(0.7)
+                    success(u, t, size: 26)
+                    Spacer(minLength: 0)
+                    counts(u, t, size: 11)
+                } else {
+                    HStack(alignment: .top, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            success(u, t, size: 28)
+                            Spacer(minLength: 0)
+                            counts(u, t, size: 11)
+                        }.frame(width: 112, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 4) {
+                            bars(u).frame(maxHeight: .infinity)
+                            Text(t("過去 24 小時", "Last 24 h")).font(.system(size: 9)).foregroundStyle(.secondary)
+                            ForEach(Array(u.models.prefix(2).enumerated()), id: \.offset) { _, m in
+                                HStack(spacing: 6) {
+                                    Text(m.model).lineLimit(1).truncationMode(.middle)
+                                    Spacer(minLength: 4)
+                                    if m.overloaded > 0 { Text("\(m.overloaded)").foregroundStyle(.orange) }
+                                    if m.limited > 0 { Text("\(m.limited)").foregroundStyle(.red) }
+                                }.font(.system(size: 10)).monospacedDigit()
+                            }
+                        }
+                    }
+                }
+            } else if entry.ledger != nil {
+                Spacer(minLength: 0)
+                Text(t("ComputAI 沒有設定 gateway_log", "No gateway_log set in ComputAI")).font(.system(size: 11)).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            } else { NoLedger(t: t) }
+        }.containerBackground(.background, for: .widget)
+    }
+
+    private func stateText(_ state: String, _ t: Words) -> String {
+        switch state {
+        case "limited": return t("你的帳號被限速", "Your accounts are rate-limited")
+        case "overloaded": return t("上游滿載中", "Provider overloaded")
+        case "refused": return t("gateway 冷卻中", "Gateway cooling down")
+        case "ok": return t("正常", "Normal")
+        default: return t("沒有流量", "No traffic")
+        }
+    }
+    private func stateColor(_ state: String) -> Color {
+        state == "limited" ? .red : state == "overloaded" || state == "refused" ? .orange : state == "ok" ? .green : .secondary
+    }
+    private func success(_ u: Ledger.Upstream, _ t: Words, size: CGFloat) -> some View {
+        let p = u.successPercent
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(p.map { "\(Int($0.rounded()))%" } ?? "–").font(.system(size: size, weight: .bold)).monospacedDigit()
+                .foregroundStyle(p == nil ? Color.secondary : p! >= 95 ? Color.green : p! >= 80 ? Color.orange : Color.red)
+            Text(t("成功率 · 2 小時", "Success · 2 h")).font(.system(size: 9)).foregroundStyle(.secondary)
+        }
+    }
+    private func counts(_ u: Ledger.Upstream, _ t: Words, size: CGFloat) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 1) {
+            row(t("上游過載", "Overloaded"), u.overloaded, u.overloaded >= u.busy ? .orange : .primary, .orange)
+            row(t("帳號限速", "Rate-limited"), u.limited, u.limited > 0 ? .red : .primary, .red)
+            row(t("gateway 擋下", "Held"), u.refused, u.refused > 0 ? .orange : .primary, .gray)
+        }.font(.system(size: size)).lineLimit(1).minimumScaleFactor(0.75)
+    }
+    private func row(_ label: String, _ n: Int, _ color: Color, _ key: Color) -> some View {
+        GridRow {
+            HStack(spacing: 4) { Circle().fill(key).frame(width: 5, height: 5); Text(label).foregroundStyle(.secondary) }
+            Text("\(n)").fontWeight(.semibold).monospacedDigit().foregroundStyle(color).gridColumnAlignment(.trailing)
+        }
+    }
+    private func bars(_ u: Ledger.Upstream) -> some View {
+        let top = Double(max(1, u.hours.map { $0.overloaded + $0.limited + $0.refused }.max() ?? 1))
+        return GeometryReader { g in
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(Array(u.hours.enumerated()), id: \.offset) { _, h in
+                    VStack(spacing: 0) {
+                        Rectangle().fill(Color.gray).frame(height: g.size.height * Double(h.refused) / top)
+                        Rectangle().fill(Color.red).frame(height: g.size.height * Double(h.limited) / top)
+                        Rectangle().fill(Color.orange).frame(height: g.size.height * Double(h.overloaded) / top)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 1))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                }
+            }
+        }
+    }
+}
+
 struct MachinesWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "ComputAIMachines", provider: Provider()) { MachinesTile(entry: $0) }
@@ -311,5 +410,13 @@ struct PaceWidget: Widget {
             .configurationDisplayName("額度速度 · Limit Pace")
             .description("資料來源：T3 Code。五個帳號照目前的使用速度，每個額度會不會在重置前用完。")
             .supportedFamilies([.systemMedium, .systemLarge])
+    }
+}
+struct UpstreamWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "ComputAIUpstream", provider: Provider()) { UpstreamTile(entry: $0) }
+            .configurationDisplayName("上游狀態 · Upstream")
+            .description("資料來源：ComputAI 讀 AI gateway log。分開顯示供應商滿載（大家都會遇到）和你自己的帳號被限速。")
+            .supportedFamilies([.systemSmall, .systemMedium])
     }
 }

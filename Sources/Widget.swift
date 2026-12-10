@@ -31,6 +31,14 @@ struct Ledger: Codable {
     var updatedAt: String; var todayUSD: Double; var yesterdayUSD: Double?; var monthUSD: Double; var projectedUSD: Double?
     var sources: [Source]; var devices: [Device]; var machines: [Machine]; var days: [Day]; var unpricedModels: Int
     var tokenDays: [Day]?
+    /// AI gateway health (ComputAI gateway_log): provider overload vs 429s on your own accounts.
+    struct Upstream: Codable {
+        struct Hour: Codable { var overloaded: Int; var limited: Int; var refused: Int }
+        struct Model: Codable { var model: String; var overloaded: Int; var limited: Int }
+        var state: String; var successPercent: Double?; var overloaded: Int; var limited: Int; var refused: Int; var busy: Int
+        var hours: [Hour]; var models: [Model]
+    }
+    var upstream: Upstream?
 }
 struct AccountPace: Codable {
     struct Window: Codable { var title: String; var percentLeft: Double; var elapsedPercent: Double; var resetsIn: Double; var runsOutIn: Double? }
@@ -407,6 +415,7 @@ struct ComputAIWidgets: WidgetBundle {
         TrendWidget()
         DeviceSpendWidget()
         MachinesWidget()
+        UpstreamWidget()
     }
 }
 @main struct T3WidgetBundle: WidgetBundle {
