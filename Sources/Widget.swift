@@ -4,9 +4,11 @@ import Foundation
 
 struct Quota: Codable { var title: String; var percentLeft: Double; var window: Reset }
 struct Reset: Codable { var resetsAt: String? }
-struct Usage: Codable { var updatedAt: String; var usageRows: [Quota] }
+/// source is "hub" when a usage hub (CLI Proxy) supplied the quota instead of T3's own check.
+struct Usage: Codable { var updatedAt: String; var usageRows: [Quota]; var source: String? }
 struct Credits: Codable { var availableCount: Int; var nextExpiresAt: String? }
-struct Account: Codable, Identifiable { var id: String; var provider: String; var label: String; var plan: String?; var resetCredits: Credits?; var usage: Usage? }
+/// staleReason says why the quota cannot be refreshed: signedOut, usageAccess or rateLimited.
+struct Account: Codable, Identifiable { var id: String; var provider: String; var label: String; var plan: String?; var resetCredits: Credits?; var usage: Usage?; var staleReason: String? }
 struct Spend: Codable {
     struct Amount: Codable { var usd: Double? }
     struct ProviderUsage: Codable, Identifiable {
@@ -57,6 +59,15 @@ struct Words {
         guard let raw, let reset = ISO8601DateFormatter().date(from: raw) else { return self("未提供", "n/a") }
         if reset.timeIntervalSince(date) < 60 { return self("已到期·待更新", "due · updating") }
         return span(reset.timeIntervalSince(date))
+    }
+    /// What to do about an old quota, when the reader knows; otherwise the generic warning.
+    func stale(_ reason: String?) -> String {
+        switch reason {
+        case "signedOut": self("需重新登入", "Sign in again")
+        case "usageAccess": self("需允許用量存取", "Allow usage access")
+        case "rateLimited": self("查詢被限流", "Rate limited")
+        default: self("資料未更新", "Data is stale")
+        }
     }
     func plan(_ plan: String?) -> String { (plan ?? self("方案未提供", "Plan unknown")).replacingOccurrences(of: " Subscription", with: "") }
 }
@@ -233,9 +244,9 @@ struct SingleTile: View {
                     Text(account.label).font(.system(size: 13 * s, weight: .medium)).lineLimit(1).truncationMode(.middle)
                     Spacer()
                     if isStale(account.usage?.updatedAt, at: entry.date) && account.usage != nil {
-                        Text(t("資料未更新", "Data is stale")).foregroundStyle(.orange)
+                        Text(t.stale(account.staleReason)).foregroundStyle(.orange)
                     } else {
-                        Text("T3 Code").foregroundStyle(.secondary)
+                        Text(account.usage?.source == "hub" ? "CLI Proxy" : "T3 Code").foregroundStyle(.secondary)
                     }
                 }.font(.system(size: 10 * s))
                 if let usage = account.usage {
