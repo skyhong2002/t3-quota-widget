@@ -1,97 +1,218 @@
 # T3 Quota Widget
 
-Native macOS desktop widgets for the Claude and Codex accounts you use in T3 Code: how much of each quota is left, whether it will last until it resets, and, with [ComputAI](https://github.com/Sean-Hawks/computai), what your usage would cost at API prices and how your machines are doing. No menu bar item and no dashboard window.
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)
+![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-arm64-555)
+![Python 3 standard library](https://img.shields.io/badge/python-3%20stdlib-3776AB?logo=python&logoColor=white)
+
+Native macOS desktop widgets for the Claude, Codex and Antigravity accounts you use in [T3 Code](https://t3.codes). Each widget shows how much quota is left and whether it will last until the next reset. If you also run [ComputAI](https://github.com/Sean-Hawks/computai), the widgets add what your usage would cost at API prices and how your machines are doing.
+
+There is no menu bar item and no dashboard window. A small background app reads data T3 Code already has, and WidgetKit draws it on your desktop.
 
 ![Every widget, rendered from the widget code with synthetic accounts](docs/preview.png)
 
-*Rendered from the widget code with synthetic accounts and machines; not live data. Regenerate with `python3 scripts/previews.py`.*
+<sub>Rendered from the shipping SwiftUI views with synthetic accounts and machines, not live data. Regenerate with `python3 scripts/previews.py`.</sub>
+
+## Contents
+
+- [Highlights](#highlights)
+- [Widgets](#widgets)
+- [Install](#install)
+- [Where the numbers come from](#where-the-numbers-come-from)
+- [When data goes stale](#when-data-goes-stale)
+- [Configuration](#configuration)
+- [Privacy](#privacy)
+- [Troubleshooting](#troubleshooting)
+- [Development](#development)
+- [Remove](#remove)
+- [License](#license)
+
+## Highlights
+
+- **Every account at a glance.** Shows each account's 5-hour, weekly and model-specific windows, its plan name, the time left until each window resets, and its Codex reset credits.
+- **Pace, not just percent.** Limit Pace projects each window from its start and warns you when the current rate would use it up before it resets.
+- **Repairs itself.** When T3 stops refreshing, the app asks it to refresh. When T3 can't read an account but a usage hub (such as CLI Proxy) can, the hub fills in. When nothing can refresh an account, the card says why.
+- **Costs and machines.** With ComputAI, the widgets add spend and token counts at API prices, a 14-day trend, spend per computer, and live CPU, GPU, memory and power for each machine.
+- **Native and private.** The widgets are sandboxed SwiftUI widgets. They read one trimmed snapshot and never see credentials, prompts or project names.
+- **Bilingual.** The widgets follow the macOS language: Traditional Chinese or English.
 
 ## Widgets
 
 | Widget | Sizes | Source | Shows |
 |---|---|---|---|
-| **Limit Pace** | medium, large | T3 Code | For every account, whether each window runs out before it resets at the current pace. Medium shows each account's most urgent window, large shows them all. |
-| **Account Quotas** | large | T3 Code | All accounts: plan when reported, quota left and time to reset, plus Codex reset credits. |
-| **Antigravity · Gemini** | medium / large | T3 Code Usage Hub | Gemini 5-hour and weekly quotas for the pinned Google account. Save its email as `{"email":"user@example.com"}` in `~/Library/Application Support/T3UsageDesktop/antigravity.json`. |
-| **Claude 1–3, Codex 1–2** | medium, large | T3 Code | One account per widget, in larger type. |
+| **Limit Pace** | medium, large | T3 Code | For each account, whether each window runs out before it resets at the current pace. Medium shows each account's most urgent window. Large shows all windows. |
+| **Account Quotas** | large | T3 Code | All accounts: plan when T3 reports one, quota left, time to reset, and Codex reset credits. |
+| **Claude 1–3, Codex 1–2** | medium, large | T3 Code or a usage hub | One account per widget, in larger type. |
+| **Antigravity · Gemini** | medium, large | T3 Code or a usage hub | Gemini 5-hour and weekly quotas for one pinned Google account (see [Configuration](#configuration)). |
 | **AI Spend** | small, medium | ComputAI | Total and per-provider costs at API list prices. Small shows today and this month. Medium adds yesterday. |
-| **14-Day Tokens** | small, medium | ComputAI | Daily token counts by provider, including cached input. Uses the same stacked bars as 14-Day Spend. |
-| **14-Day Spend** | medium | ComputAI | Daily Claude, Codex, and Gemini spend when available. |
-| **Spend by Computer** | medium | ComputAI | This month per computer. |
+| **14-Day Spend** | medium | ComputAI | Daily Claude, Codex, and Gemini spend (when Gemini has usage). |
+| **14-Day Tokens** | small, medium | ComputAI | Daily tokens by provider, cached input included, in the same stacked bars as 14-Day Spend. |
+| **Spend by Computer** | medium | ComputAI | This month's spend per computer. |
 | **Machines** | medium, large | ComputAI | Which machines are online, with CPU, GPU, memory and power. |
 
-Every widget names its source beside its title. When the data is more than 15 minutes old, the summary on the right turns into an orange stale warning; the widgets never assume a quota has reset.
+<table>
+  <tr>
+    <td width="50%"><img src="docs/previews/limit-pace-large.png" alt="Limit Pace, large"><br><b>Limit Pace</b>: the white mark is the share of the window still to come. A bar shorter than its mark is using quota faster than time is passing.</td>
+    <td width="50%"><img src="docs/previews/account-quotas-large.png" alt="Account Quotas, large"><br><b>Account Quotas</b>: every account in one place, with ComputAI's spend along the bottom.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/previews/account-claude-medium.png" alt="Single account, medium"><br><b>Single account</b>: one account in larger type. Use one widget per account.</td>
+    <td><img src="docs/previews/ai-spend-medium.png" alt="AI Spend, medium"><br><b>AI Spend</b>: today, yesterday and this month at API list prices.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/previews/spend-14-day-medium.png" alt="14-Day Spend, medium"><br><b>14-Day Spend</b>: daily spend by provider. Today's bar is drawn darker because the day isn't over yet.</td>
+    <td><img src="docs/previews/ai-tokens-medium.png" alt="14-Day Tokens, medium"><br><b>14-Day Tokens</b>: the same chart counting tokens instead of dollars.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/previews/spend-by-computer-medium.png" alt="Spend by Computer, medium"><br><b>Spend by Computer</b>: this month per machine, from ComputAI's device ledger.</td>
+    <td><img src="docs/previews/machines-large.png" alt="Machines, large"><br><b>Machines</b>: online state and live load for each machine. CPU at 80% or above and memory at 90% or above turn orange.</td>
+  </tr>
+</table>
 
-**How Limit Pace projects.** Each window is treated as a straight line from its start: at the average rate so far, would it reach 0% before it resets? The white mark on each bar is the share of the window still to come; a bar shorter than its mark is burning faster than time. Projections start once 5% of a window has passed. Bursty use makes them rough, so read them as a warning, not a forecast.
+### How Limit Pace projects
+
+Each window is treated as a straight line from its start. At the average rate so far, would it reach 0% before it resets? Projections start once 5% of a window has passed. Bursty use makes them rough, so read them as a warning, not a forecast. A window that has reset since it was last read is left out, because the old percentage no longer applies.
 
 ## Install
 
-Requires an Apple Silicon Mac, macOS 14 or newer, Xcode and Python 3. The app is built locally and signed ad hoc; no Apple developer account is needed.
+Requires an Apple Silicon Mac, macOS 14 or newer, Xcode (for `swiftc`), and the system Python 3. The app is built locally and signed ad hoc, so no Apple developer account is needed.
 
 ```sh
-python3 scripts/build.py --install
+git clone https://github.com/skyhong2002/t3-quota-widget.git
+cd t3-quota-widget
+python3 scripts/build.py --install      # or double-click Install.command
 ```
 
-Then right-click the desktop, choose **Edit Widgets**, search for **T3** and drag in the widgets you want. Gallery names are bilingual, e.g. **額度速度 · Limit Pace**.
+Then right-click the desktop, choose **Edit Widgets**, search for **T3**, and drag in the widgets you want. Gallery names are bilingual, for example **額度速度 · Limit Pace**.
 
-The installer replaces this app and its background launch agent (`tw.skyhong.t3usage`). It does not modify T3 Code or stop other apps.
+The installer copies **T3 帳號額度 Widget.app** to `/Applications` and registers its background launch agent, `tw.skyhong.t3usage`. Running it again upgrades in place. It does not modify T3 Code or stop other apps.
 
 ### Optional: ComputAI
 
 The spend and machine widgets need [ComputAI](https://github.com/Sean-Hawks/computai) at `~/.local/bin/computai`.
 
-- **14-Day Spend, Spend by Computer, Machines:** these read the ComputAI dashboard's `/api/state` on `127.0.0.1:8765`, so `computai --web` has to be running. Keep it running with a launch agent.
-- **AI Spend:** without the dashboard, the host falls back to the ComputAI CLI at most every 5 minutes and keeps the last good result if a run fails. The fallback shows the monthly provider breakdown and today's total spend.
-- **14-Day Tokens:** requires the dashboard's daily token totals.
+- **14-Day Spend, 14-Day Tokens, Spend by Computer, Machines:** these read the ComputAI dashboard's `/api/state` on `127.0.0.1:8765`, so `computai --web` must be running. A launch agent can keep it running.
+- **AI Spend:** without the dashboard, the app runs the ComputAI CLI instead, at most once every 5 minutes, and keeps the last good result if a run fails. In that mode, AI Spend shows only the monthly breakdown by provider and today's total.
 
-Every Claude home configured in T3 (proxy accounts included) is passed to ComputAI, so all accounts on this Mac are counted. Other computers come from ComputAI's own `[machines]` settings, for example `usage = pull` over SSH.
+Every Claude home configured in T3, proxy accounts included, is passed to ComputAI, so all accounts on this Mac are counted. Other computers come from ComputAI's own `[machines]` settings.
 
-## Language
+## Where the numbers come from
 
-Widgets follow the macOS language: Traditional Chinese when it comes first in Language & Region, English otherwise. To pin one:
+```mermaid
+flowchart LR
+    subgraph sources[Data sources]
+        T3["T3 Code<br/>~/.t3/caches/*.json"]
+        Hub["Usage hub<br/>e.g. CLI Proxy, via T3"]
+        CAI["ComputAI<br/>127.0.0.1:8765/api/state"]
+    end
+    Host["Background app<br/>reader.py every 30 s"]
+    Snap[("/Users/Shared/T3QuotaWidget/<br/>accounts.json")]
+    W["WidgetKit widgets<br/>sandboxed, read-only"]
+
+    T3 -->|quotas, plans, reset credits| Host
+    Hub -. fallback when T3 can't read an account .-> Host
+    CAI -->|spend, tokens, machines| Host
+    Host -->|trimmed snapshot| Snap --> W
+    Host -. "refresh request when T3 stops refreshing" .-> T3
+```
+
+1. **T3 Code checks the quotas.** T3 already polls each provider for its usage limits and caches the result. This app reads those caches and never calls a provider itself.
+2. **A usage hub fills the gaps.** If T3 has a usage-limit source enabled, such as a CLI Proxy that holds the same accounts, the app reads it through T3 at most every 4 minutes. A hub entry stands in for an account when it matches both the driver and the email, and only when T3's own check failed or fell more than 10 minutes behind. The card then names **CLI Proxy** as its source instead of **T3 Code**.
+3. **The background app writes one snapshot** to `/Users/Shared/T3QuotaWidget/accounts.json` (folder mode 0700). The widgets are sandboxed and can read only that folder.
+4. **WidgetKit decides when to redraw.** The app asks for a redraw only when a quota or spend figure actually changed, at most every 10 minutes for quotas and every 30 minutes for spend.
+
+## When data goes stale
+
+![A card filled in by a usage hub, and a card that cannot refresh and says why](docs/previews/account-states-medium.png)
+
+A quota more than 15 minutes old turns the card's status into an orange warning. The widgets never assume a quota has reset. A window whose reset time has passed shows **due · updating** until fresh data arrives.
+
+The app repairs what it can on its own:
+
+| What happened | What the app does | What you see |
+|---|---|---|
+| T3 stopped refreshing, for example after the Mac slept | Asks the running T3 to refresh, at most every 10 minutes. It issues a 5-minute token with T3's own CLI, makes the same `server.refreshProviders` call as T3's refresh button, then revokes the token. | Fresh numbers within a few minutes |
+| T3 can't read an account, but a usage hub can | Uses the hub's copy of that account | The card names **CLI Proxy** as its source |
+| A check fails and nothing newer is available | Keeps the last good quota | **Data is stale** |
+
+When nothing can refresh an account, the card says what to do instead of a generic warning:
+
+| Card says | Meaning | Fix |
+|---|---|---|
+| **Sign in again** · 需重新登入 | T3 reports this account as signed out, and no hub has it. | Sign in again for that account, e.g. `CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`. |
+| **Allow usage access** · 需允許用量存取 | T3 needs your permission to read this agent's limits. | T3 Code → **Settings → Providers** → the account → turn on **Usage access**. |
+| **Rate limited** · 查詢被限流 | The hub's last check was refused with HTTP 429. | Nothing. The hub retries on its own. |
+
+Accounts with one of these reasons don't trigger the automatic T3 refresh, because a refresh can't fix them.
+
+## Configuration
+
+**Accounts.** The account cards follow the T3 provider instance IDs listed in `SOURCES` at the top of [`scripts/reader.py`](scripts/reader.py). Set them to your own instance IDs from `~/.t3/userdata/settings.json`, then reinstall. A cache is shown only when its driver and signed-in email match that instance's settings, so one account can't appear under another's name.
+
+**Antigravity.** Pin one Google account by saving its email to `~/Library/Application Support/T3UsageDesktop/antigravity.json`:
+
+```json
+{"email": "you@example.com"}
+```
+
+The card uses T3's own Antigravity provider with that display name once its usage access is allowed, or a usage hub that holds the same account, whichever has the newer data.
+
+**Language.** Widgets follow the macOS language: Traditional Chinese when it comes first in Language & Region, English otherwise. To pin one:
 
 ```sh
 defaults write tw.skyhong.t3usage language zh     # or en; delete the key to follow macOS again
 ```
 
-The background app picks this up within 30 seconds; WidgetKit decides when the desktop redraws.
-
-## How it works
-
-The background app reads `~/.t3/userdata/settings.json` and `~/.t3/caches/*.json` every 30 seconds, plus ComputAI when it is available, and writes a trimmed snapshot to `/Users/Shared/T3QuotaWidget/accounts.json`. The widgets are sandboxed and can only read that one directory.
-
-T3 Code fetches the quotas; this app never calls the providers and never spends reset credits. T3 Code only refreshes them while one of its windows reports activity, and that report can stop after the Mac sleeps. So when the cache is more than 10 minutes old, the background app asks the running T3 Code to refresh, at most once every 10 minutes: it issues a 5-minute token with T3's own CLI (`~/.local/bin/t3 auth session issue`), makes the same `server.refreshProviders` call as T3's refresh button over `127.0.0.1`, and revokes the token. The last attempt is recorded in `~/Library/Application Support/T3UsageDesktop/nudge.json`. If T3 Code is not running or the CLI is missing, the quota widgets keep the last values and mark them stale.
-
-Supported T3 instance IDs: `claude-nycu`, `claudeAgent`, `claude-cs14`, `codex-nycu`, `codex`. A cache is shown only when its driver and signed-in email match the T3 settings.
-
-Dense widgets lay themselves out at full size first and step down evenly to 60% until they fit the space macOS gives them, so text never runs off the edge.
+The background app picks up the change within 30 seconds. WidgetKit decides when the desktop redraws.
 
 ## Privacy
 
-- **Credentials:** none are read or copied.
-- **What the snapshot holds:** quota percentages, reset times, plan names and account labels from T3; spend totals and machine names from ComputAI.
-- **What it leaves out:** project names, session timelines and prompts.
-- **Where it lives:** in a directory only you can read (mode 0700).
+- **Credentials:** the app reads and copies none. Refresh requests use a short-lived T3 session that is revoked right after.
+- **What the snapshot holds:** quota percentages, reset times, plan names and account labels from T3, plus spend totals and machine names from ComputAI.
+- **What it leaves out:** project names, session timelines, prompts, and anything the hub returns beyond ids, emails, plans and quota windows.
+- **Where data lives:** the snapshot is in a folder only you can read (mode 0700). The last-good quota and hub cache files are mode 0600.
 
-Don't upload local caches, snapshots or screenshots that show account emails. The previews in `docs/` use synthetic accounts.
+Don't upload local caches, snapshots, or screenshots that show account emails. Everything in `docs/` uses synthetic accounts.
+
+## Troubleshooting
+
+| Symptom | Try |
+|---|---|
+| The widgets don't appear in **Edit Widgets** | Double-click `Repair.command`. It re-registers this app's widget extension only and restarts the background app. |
+| A card says **Data is stale** | See [When data goes stale](#when-data-goes-stale). Check that T3 Code is running and the account is signed in there. |
+| The spend or machine widgets are empty | Make sure `computai --web` is running and `curl 127.0.0.1:8765/api/state` answers. |
+| Anything else | Double-click `Diagnose.command`. It saves WidgetKit's last 15 minutes of logs to `widget-diagnostic.txt`, which git ignores. |
+
+The background app logs to `~/Library/Application Support/T3UsageDesktop/widget.log` and `widget-error.log`.
 
 ## Development
 
 ```sh
-python3 -m unittest discover -s tests     # reader tests
+python3 -m unittest discover -s tests     # reader tests (stdlib only)
 python3 scripts/previews.py               # re-render docs/preview.png and docs/previews/*.png
+python3 scripts/build.py                  # build into build/ without installing
 ```
 
-`previews.py` compiles the widget views together with a small renderer and feeds them a synthetic snapshot. The previews therefore always match the shipping layout.
+`previews.py` compiles the widget views together with a small renderer and feeds them a synthetic snapshot, so the previews always match the shipping layout.
+
+```
+Sources/Widget.swift          account widgets, shared layout helpers, snapshot model
+Sources/LedgerWidgets.swift   Limit Pace and the ComputAI widgets
+Sources/Host.swift            background app: runs the reader, writes the snapshot, asks WidgetKit to redraw
+scripts/reader.py             reads T3, the usage hub and ComputAI and builds the snapshot (Python 3 stdlib)
+scripts/build.py              compiles, signs ad hoc, and with --install installs and registers the app
+scripts/previews.py           renders README images from the real views
+tests/test_reader.py          reader tests
+```
 
 ## Remove
 
-1. Unload `tw.skyhong.t3usage` with `launchctl`.
-2. Delete its plist from `~/Library/LaunchAgents`.
+1. Unload `tw.skyhong.t3usage` with `launchctl bootout gui/$(id -u)/tw.skyhong.t3usage`.
+2. Delete `~/Library/LaunchAgents/tw.skyhong.t3usage.plist`.
 3. Move **T3 帳號額度 Widget.app** to the Trash.
 4. Remove the widgets from the desktop with **Edit Widgets**.
-5. Delete `/Users/Shared/T3QuotaWidget`.
+5. Delete `/Users/Shared/T3QuotaWidget` and `~/Library/Application Support/T3UsageDesktop`.
 
 ## License
 
-[MIT License](LICENSE).
+[MIT](LICENSE) © 2026 skyhong2002
