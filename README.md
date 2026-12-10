@@ -43,7 +43,7 @@ There is no menu bar item and no dashboard window. A small background app reads 
 | **Limit Pace** | medium, large | T3 Code | For each account, whether each window runs out before it resets at the current pace. Medium shows each account's most urgent window. Large shows all windows. |
 | **Account Quotas** | large | T3 Code | All accounts: plan when T3 reports one, quota left, time to reset, and Codex reset credits. |
 | **Claude 1–3, Codex 1–2** | medium, large | T3 Code or a usage hub | One account per widget, in larger type. |
-| **Antigravity · Gemini** | medium, large | T3 Code or a usage hub | Gemini 5-hour and weekly quotas for one pinned Google account (see [Configuration](#configuration)). |
+| **Antigravity · Gemini** | medium, large | T3 Code | Gemini 5-hour and weekly quotas for one pinned Google account (see [Configuration](#configuration)). |
 | **AI Spend** | small, medium | ComputAI | Total and per-provider costs at API list prices. Small shows today and this month. Medium adds yesterday. |
 | **14-Day Spend** | medium | ComputAI | Daily Claude, Codex, and Gemini spend (when Gemini has usage). |
 | **14-Day Tokens** | small, medium | ComputAI | Daily tokens by provider, cached input included, in the same stacked bars as 14-Day Spend. |
@@ -117,7 +117,7 @@ flowchart LR
 ```
 
 1. **T3 Code checks the quotas.** T3 already polls each provider for its usage limits and caches the result. This app reads those caches and never calls a provider itself.
-2. **A usage hub fills the gaps.** If T3 has a usage-limit source enabled, such as a CLI Proxy that holds the same accounts, the app reads it through T3 at most every 4 minutes. A hub entry stands in for an account when it matches both the driver and the email, and only when T3's own check failed or fell more than 10 minutes behind. The card then names **CLI Proxy** as its source instead of **T3 Code**.
+2. **A usage hub fills the gaps.** If T3 has a usage-limit source enabled, such as a CLI Proxy that holds the same accounts, the app reads it through T3 at most every 4 minutes. A hub entry stands in for an account when it matches both the driver and the email, and only when T3's own check failed or fell more than 10 minutes behind. The card then names **CLI Proxy** as its source instead of **T3 Code**. Use a hub only for Claude and Codex logins; never put an Antigravity login in one (see [Antigravity](#antigravity)).
 3. **The background app writes one snapshot** to `/Users/Shared/T3QuotaWidget/accounts.json` (folder mode 0700). The widgets are sandboxed and can read only that folder.
 4. **WidgetKit decides when to redraw.** The app asks for a redraw only when a quota or spend figure actually changed, at most every 10 minutes for quotas and every 30 minutes for spend.
 
@@ -147,17 +147,26 @@ Accounts with one of these reasons don't trigger the automatic T3 refresh, becau
 
 ## Configuration
 
-**Accounts.** The account cards follow the T3 provider instance IDs listed in `SOURCES` at the top of [`scripts/reader.py`](scripts/reader.py). Set them to your own instance IDs from `~/.t3/userdata/settings.json`, then reinstall. A cache is shown only when its driver and signed-in email match that instance's settings, so one account can't appear under another's name.
+### Accounts
 
-**Antigravity.** Pin one Google account by saving its email to `~/Library/Application Support/T3UsageDesktop/antigravity.json`:
+The account cards follow the T3 provider instance IDs listed in `SOURCES` at the top of [`scripts/reader.py`](scripts/reader.py). Set them to your own instance IDs from `~/.t3/userdata/settings.json`, then reinstall. A cache is shown only when its driver and signed-in email match that instance's settings, so one account can't appear under another's name.
+
+### Antigravity
+
+Pin one Google account by saving its email to `~/Library/Application Support/T3UsageDesktop/antigravity.json`:
 
 ```json
 {"email": "you@example.com"}
 ```
 
-The card uses T3's own Antigravity provider with that display name once its usage access is allowed, or a usage hub that holds the same account, whichever has the newer data.
+The card reads T3's own Antigravity provider with that display name. Turn on **Usage access** for that provider in T3 Code → **Settings → Providers**. T3 then reads the limits with Google's own Antigravity CLI.
 
-**Language.** Widgets follow the macOS language: Traditional Chinese when it comes first in Language & Region, English otherwise. To pin one:
+> [!WARNING]
+> **Don't put an Antigravity login behind CLIProxyAPI or any other proxy.** Google's Antigravity terms forbid using an Antigravity login through third-party software, wrappers or proxies, even for personal use. Google suspends accounts that do, and the error is `403 This service has been disabled in this account for violation of Terms of Service`. Once suspended, even Google's own CLI and app stop working for that account. CLIProxyAPI users have reported this many times ([#1637](https://github.com/router-for-me/CLIProxyAPI/issues/1637), [#1814](https://github.com/router-for-me/CLIProxyAPI/issues/1814)), and Google confirmed it on its [developer forum](https://discuss.ai.google.dev/t/please-allow-personal-use-of-antigravity-subscriptions-in-third-party-coding-tools/202740). T3 Code's own Antigravity provider runs Google's official CLI and is allowed ([forum answer](https://discuss.ai.google.dev/t/tos-clarification-is-t3-code-official-antigravity-acp-agent-permitted-under-the-antigravity-terms-of-service/192027/2), [t3code#40713](https://github.com/pingdotgg/t3code/issues/40713)). The reader still accepts an Antigravity account from a usage hub if one reports it, but adding one to a hub is not a supported setup.
+
+### Language
+
+Widgets follow the macOS language: Traditional Chinese when it comes first in Language & Region, English otherwise. To pin one:
 
 ```sh
 defaults write tw.skyhong.t3usage language zh     # or en; delete the key to follow macOS again
