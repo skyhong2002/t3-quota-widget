@@ -127,6 +127,18 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual(l['machines'][0], {'name': 'gpu-box', 'online': True, 'cpu': 12, 'gpu': 50, 'memory': 25, 'watts': 100})
         self.assertEqual(l['machines'][1], {'name': 'nas', 'online': False, 'cpu': 0, 'gpu': None, 'memory': None, 'watts': None})
         self.assertNotIn('secret-project', json.dumps(l))
+    def test_ledger_trims_gateway_health(self):
+        self.assertIsNone(r.ledger({})['upstream'])
+        hours = [{'hour': i, 'requests': 9, 'ok': 8, 'overloaded': i, 'limited': 0, 'refused': 1, 'errors': 2} for i in range(30)]
+        gateway = {'state': 'limited', 'level': 'fail', 'busy': 5, 'hours': hours, 'sources': [{'machine': 'gw-host', 'age': 3}],
+                   'recent': {'requests': 50, 'ok': 45, 'overloaded': 7, 'limited': 2, 'refused': 1, 'errors': 0, 'success_pct': 90.0},
+                   'models': [{'provider': 'codex', 'model': f'm{i}', 'overloaded': i, 'limited': 1, 'errors': 0} for i in range(5)]}
+        u = r.ledger({'gateway': gateway})['upstream']
+        self.assertEqual((u['state'], u['successPercent'], u['overloaded'], u['limited'], u['refused'], u['busy']), ('limited', 90.0, 7, 2, 1, 5))
+        self.assertEqual(len(u['hours']), 24)
+        self.assertEqual(u['hours'][-1], {'overloaded': 29, 'limited': 0, 'refused': 1})
+        self.assertEqual([m['model'] for m in u['models']], ['m0', 'm1', 'm2'])
+        self.assertNotIn('gw-host', json.dumps(u))   # counts only
     def test_ledger_includes_gemini_in_trend_and_yesterday(self):
         state = {'daily': {'days': ['2026-11-20', '2026-11-21'],
                            'sources': {'claude': [1, 2], 'codex': [3, 4], 'gemini': [5, 6],

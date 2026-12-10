@@ -284,7 +284,23 @@ def ledger(state):
             'devices': sorted(({'name': d['name'], 'usd': round(d.get('cost_usd') or 0, 2), 'stale': bool(d.get('stale'))}
                                for d in state.get('devices', [])), key=lambda d: -d['usd']),
             'machines': machines, 'days': days, 'tokenDays': token_days,
-            'unpricedModels': len(state.get('unpriced_models') or [])}
+            'unpricedModels': len(state.get('unpriced_models') or []),
+            'upstream': upstream(state.get('gateway'))}
+
+
+def upstream(gateway):
+    """AI gateway health from ComputAI: provider overload vs your own accounts' 429s, counts only."""
+    if not gateway:
+        return None
+    recent = gateway.get('recent') or {}
+    return {'state': gateway.get('state', 'idle'),
+            'successPercent': recent.get('success_pct'),
+            'overloaded': recent.get('overloaded', 0), 'limited': recent.get('limited', 0),
+            'refused': recent.get('refused', 0), 'busy': gateway.get('busy', 5),
+            'hours': [{'overloaded': h.get('overloaded', 0), 'limited': h.get('limited', 0), 'refused': h.get('refused', 0)}
+                      for h in (gateway.get('hours') or [])[-24:]],
+            'models': [{'model': m.get('model') or m.get('provider', ''), 'overloaded': m.get('overloaded', 0),
+                        'limited': m.get('limited', 0)} for m in (gateway.get('models') or [])[:3]]}
 
 
 def pace(accounts, now=None):
