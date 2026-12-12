@@ -88,12 +88,18 @@ DAILY = {'days': [(NOW - dt.timedelta(days=13 - i)).date().isoformat() for i in 
          'tokens': {'claude': [c * 635000 for c, _ in DAYS], 'codex': [x * 3130000 for _, x in DAYS]}}
 LEDGER['tokenDays'] = reader.ledger({'daily': DAILY})['tokenDays']
 OVER = [0, 0, 1, 0, 3, 2, 0, 0, 0, 1, 4, 2, 0, 0, 6, 11, 9, 4, 30, 96, 140, 118, 102, 61]
-LEDGER['skyFast'] = reader.sky_fast({'aliases': {'sky-fast': {
+LEDGER['skyFast'] = reader.gateway_usage({'aliases': {'sky-fast': {
     'ok': 318, 'failed': 7, 'fresh': 2, 'engines': 2, 'partial': False,
     'window_start': int(NOW.timestamp())-30*86400, 'calls_since': 1,
     'meter': {'since': 1, 'fresh': 2, 'gap': False,
-              'rolling30': {'input': 18200000, 'cached': 2450000, 'output': 3800000, 'usd': 3.4995}}}}},
+              'rolling30': {'input': 18200000, 'cached': 2450000, 'output': 3800000, 'usd': 3.4995, 'metered': 318}}}}},
     NOW.timestamp())
+LEDGER['skyQuality'] = reader.gateway_usage({'aliases': {'sky-quality': {
+    'ok': 1539, 'failed': 16, 'fresh': 2, 'engines': 2, 'partial': False,
+    'window_start': int(NOW.timestamp())-30*86400, 'calls_since': int(NOW.timestamp())-7*86400,
+    'meter': {'since': int(NOW.timestamp())-7*86400, 'fresh': 2, 'gap': False, 'history_metered': 3400,
+              'rolling30': {'input': 32000000, 'cached': 0, 'output': 6300000, 'usd': 508, 'metered': 4939}}}}},
+    NOW.timestamp(), 'sky-quality')
 LEDGER['upstream'] = reader.upstream({
     'tasks': {'state': 'task_fail', 'day': {'first': 137, 'recovered': 18, 'failed': 24},
               'hours': [{'failed': f, 'recovered': r} for f,r in zip(

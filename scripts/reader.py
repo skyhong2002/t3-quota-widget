@@ -285,13 +285,14 @@ def ledger(state):
                                for d in state.get('devices', [])), key=lambda d: -d['usd']),
             'machines': machines, 'days': days, 'tokenDays': token_days,
             'unpricedModels': len(state.get('unpriced_models') or []),
-            'skyFast': sky_fast(state.get('gateway'), state.get('time', time.time())),
+            'skyFast': gateway_usage(state.get('gateway'), state.get('time', time.time()), 'sky-fast'),
+            'skyQuality': gateway_usage(state.get('gateway'), state.get('time', time.time()), 'sky-quality'),
             'upstream': upstream(state.get('gateway'))}
 
 
-def sky_fast(gateway, now):
-    """Publish only rolling 30-day counts, token totals and price estimates for the API card."""
-    fast = ((gateway or {}).get('aliases') or {}).get('sky-fast')
+def gateway_usage(gateway, now, alias='sky-fast'):
+    """Publish a rolling usage estimate separately from live gateway attempts."""
+    fast = ((gateway or {}).get('aliases') or {}).get(alias)
     if not isinstance(fast, dict):
         return None
     def counts(row, fields):
@@ -318,6 +319,10 @@ def sky_fast(gateway, now):
     amount = counts(source, ('input', 'cached', 'output'))
     if not amount or amount['cached'] > amount['input']:
         return usage
+    if counts(source, ('metered',)):
+        amount['metered'] = source['metered']
+        if counts(meter, ('history_metered',)) and meter['history_metered'] <= source['metered']:
+            amount['history'] = meter['history_metered']
     usd = source.get('usd')
     amount['usd'] = usd if type(usd) in (int, float) and 0 <= usd < 1e15 else None
     amount['start'] = coverage(status['since'])

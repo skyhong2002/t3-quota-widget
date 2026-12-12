@@ -45,7 +45,7 @@ There is no menu bar item and no dashboard window. A small background app reads 
 | **Claude 1–3, Codex 1–2** | medium, large | T3 Code or a usage hub | One account per widget, in larger type. |
 | **Antigravity · Gemini** | medium, large | T3 Code | Gemini 5-hour and weekly quotas for one pinned Google account (see [Configuration](#configuration)). |
 | **AI Spend** | small, medium | ComputAI | Total and per-provider costs at API list prices. Small shows today and this month. Medium adds yesterday. |
-| **sky-fast API Usage** | small, medium | ComputAI | Rolling 30-day API calls, successes and failures, token counts, and estimated USD. Medium adds input, cached input and output. |
+| **Gateway Usage** | small, medium | ComputAI | Rolling 30-day sky-fast API estimate and sky-quality subscription equivalent, with metered tokens and gateway attempts for each route. |
 | **14-Day Spend** | medium | ComputAI | Daily Claude, Codex, and Gemini spend (when Gemini has usage). |
 | **14-Day Tokens** | small, medium | ComputAI | Daily tokens by provider, cached input included, in the same stacked bars as 14-Day Spend. |
 | **Spend by Computer** | medium | ComputAI | This month's spend per computer. |
@@ -70,8 +70,8 @@ There is no menu bar item and no dashboard window. A small background app reads 
     <td><img src="docs/previews/machines-large.png" alt="Machines, large"><br><b>Machines</b>: online state and live load for each machine. CPU at 80% or above and memory at 90% or above turn orange.</td>
   </tr>
   <tr>
-    <td><img src="docs/previews/sky-fast-medium.png" alt="sky-fast API usage, medium"><br><b>sky-fast API</b>: cached input is included in the input count.</td>
-    <td><img src="docs/previews/sky-fast-small.png" alt="sky-fast API usage, small"><br><b>sky-fast API</b>, small: estimated cost and call outcomes.</td>
+    <td><img src="docs/previews/sky-fast-medium.png" alt="Gateway usage, medium"><br><b>Gateway</b> shows metered records separately from attempts.</td>
+    <td><img src="docs/previews/sky-fast-small.png" alt="Gateway usage, small"><br><b>Gateway</b>, small, with both routes.</td>
   </tr>
   <tr>
     <td><img src="docs/previews/upstream-medium.png" alt="Upstream, medium"><br><b>Upstream</b>: orange shows recoveries and red shows final failures. Each source shows failures divided by total tasks.</td>
@@ -102,7 +102,8 @@ The installer copies **T3 帳號額度 Widget.app** to `/Applications` and regis
 The spend and machine widgets need [ComputAI](https://github.com/Sean-Hawks/computai) at `~/.local/bin/computai`.
 
 - **14-Day Spend, 14-Day Tokens, Spend by Computer, Machines, Upstream:** these read the ComputAI dashboard's `/api/state` on `127.0.0.1:8765`, so `computai --web` must be running. A launch agent can keep it running.
-- **sky-fast API Usage** is a separate card. It reads `gateway.aliases.sky-fast` from the running ComputAI dashboard. Set `gateway_alias = sky-fast` on both engine entries and run the ai-gateway usage timer on each. Calls count attempts including retries. Only requests served through the dedicated API route are included. Costs use the configured gpt-6-luna prices. Cached input is charged once at the cache rate. All figures cover the last 30 days in ten-minute intervals across calendar months. When history is shorter, the card shows the start of token and call tracking separately. The official bill can differ. These amounts do not change subscription equivalents or task completion rates.
+- **Gateway Usage** keeps the existing ComputAISkyFast widget identifier. It reads the sky-fast and sky-quality entries under `gateway.aliases` from ComputAI. Set `gateway_alias = sky-fast` on both engine entries and run one ai-gateway usage timer on each. Each column covers 30 days in ten-minute intervals. The sky-fast API estimate uses gpt-6-luna prices. The sky-quality subscription equivalent includes its fallback and uses the configured sky-quality comparison rates. It is never added to the bill or the subscription ledger.
+- Metered records can include earlier aggregate usage from a provider or a workload. Successful and failed attempts include retries from the displayed starting date and exclude imported records. The two counts can differ. The live meters only see requests through participating engines. Missing samples trigger a partial status.
 - **Upstream** reads ComputAI’s gateway report. Set `gateway_log` per CLIProxyAPI engine. Set `upstream = yes` per computer to include client outcomes. The dashboard combines terminal T3, standalone CLI, Hermes and OpenCode outcomes. First try means no retry was observed. Failed tasks still count if HTTP returned 200. HTTP, ingress, tool and retry counts stay separate. A stale source shows **Partial data**. Older servers with no task report retain the gateway view. See ComputAI’s manual for source settings.
 - **AI Spend:** without the dashboard, the app runs the ComputAI CLI instead, at most once every 5 minutes, and keeps the last good result if a run fails. In that mode, AI Spend shows only the monthly breakdown by provider and today's total.
 

@@ -68,6 +68,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             try reload(["ComputAITokens"], when: ["days": ledger["tokenDays"] ?? NSNull(),
                        "language": published["language"] ?? NSNull()], interval: 1800, force: forceReload)
             try reload(["ComputAISkyFast"], when: ["usage": ledger["skyFast"] ?? NSNull(),
+                       "quality": ledger["skyQuality"] ?? NSNull(),
                        "language": published["language"] ?? NSNull()], interval: 300, force: forceReload)
             try reload(["ComputAIUpstream"], when: ["health": ledger["upstream"] ?? NSNull(),
                        "language": published["language"] ?? NSNull()], interval: 300, force: forceReload)

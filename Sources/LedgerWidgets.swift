@@ -530,91 +530,97 @@ struct SkyFastTile: View {
 
     private func layout(_ s: CGFloat) -> some View {
         let t = entry.t
-        let api = entry.ledger?.skyFast
-        let incomplete = api?.partial == true || api?.meter?.gap == true || api?.meter == nil
-        let status = api.map { a in
-            a.fresh == 0 ? t("未更新", "Stale") :
-                incomplete ? t("部分資料", "Partial") :
-                small ? "\(a.fresh)/\(a.engines)" : t("\(a.fresh)/\(a.engines) 引擎", "\(a.fresh)/\(a.engines) engines")
-        } ?? ""
-        return VStack(alignment: .leading, spacing: 4*s) {
-            WidgetHeader(title: "sky-fast API", source: small ? "" : "gpt-6-luna", trailing: status,
-                         trailingColor: incomplete ? .orange : .secondary,
+        let fast = entry.ledger?.skyFast
+        let quality = entry.ledger?.skyQuality
+        let partial = [fast, quality].contains { $0?.partial != false || $0?.meter?.gap != false }
+        let period = t("近 30 天", "Last 30 days")
+        let engines = fast.map { t("\($0.fresh)/\($0.engines) 引擎", "\($0.fresh)/\($0.engines) engines") } ?? ""
+        let flow = small ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4*s))
+                         : AnyLayout(HStackLayout(alignment: .top, spacing: 12*s))
+        return VStack(alignment: .leading, spacing: 5*s) {
+            WidgetHeader(title: "Gateway", source: small ? "" : period,
+                         trailing: partial ? t("部分資料", "Partial") : small ? period : engines,
+                         trailingColor: partial ? .orange : .secondary,
                          updatedAt: entry.ledger?.updatedAt, date: entry.date, t: t, s: s)
-            if let api {
-                Spacer(minLength: 0)
-                HStack(spacing: 14*s) {
-                    VStack(alignment: .leading, spacing: 2*s) {
-                        Text(t("近 30 天預估 · USD", "Last 30 days · Est. USD")).font(.system(size: 10*s)).foregroundStyle(.secondary)
-                        Text(price(api.meter?.usd)).font(.system(size: (small ? 21 : 23)*s, weight: .bold))
-                            .lineLimit(1).minimumScaleFactor(0.7)
-                        if let m = api.meter {
-                            Text(count(m.input + m.output) + " tokens")
-                                .font(.system(size: 12*s, weight: .medium))
-                        } else {
-                            Text(t("等待用量資料", "Awaiting tokens")).font(.system(size: 10*s)).foregroundStyle(.orange)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    if !small, let m = api.meter {
-                        VStack(alignment: .leading, spacing: 4*s) {
-                            detail(t("輸入", "Input"), m.input, .cyan)
-                            detail(t("其中快取", "Cached input"), m.cached, .secondary)
-                            detail(t("輸出", "Output"), m.output, .purple)
-                        }.font(.system(size: 11*s)).frame(width: 148*s)
-                    }
-                }
-                Spacer(minLength: 0)
+            flow {
+                route(fast, quality: false, s: s)
                 Divider()
-                HStack(spacing: 8*s) {
-                    if api.fresh == 0 {
-                        Text(t("呼叫統計未更新", "Call counts stale")).foregroundStyle(.orange)
-                    } else {
-                        if !small {
-                            Text(t("近 30 天 \(count(api.ok+api.failed)) 次呼叫", "\(count(api.ok+api.failed)) calls · last 30 days"))
-                        }
-                        Spacer(minLength: 0)
-                        Text(t("成功 ", "OK ") + count(api.ok))
-                        Text(t("失敗 ", "Failed ") + count(api.failed))
-                            .foregroundStyle(api.failed > 0 ? Color.red : Color.secondary)
-                    }
-                }.font(.system(size: (small ? 10 : 11)*s, weight: .medium))
-                if api.meter?.start != nil || api.callsStart != nil {
-                    let flow = small ? AnyLayout(VStackLayout(alignment: .leading, spacing: 1*s))
-                                     : AnyLayout(HStackLayout(spacing: 4*s))
-                    flow {
-                        if let start = api.meter?.start {
-                            Text(t("用量自 \(start) 起", "Tokens since \(start)"))
-                        }
-                        if !small { Spacer(minLength: 0) }
-                        if let start = api.callsStart {
-                            Text(t("呼叫自 \(start) 起", "Calls since \(start)"))
-                        }
-                    }.font(.system(size: (small ? 9 : 10)*s)).foregroundStyle(.secondary)
-                }
-            } else {
-                Spacer(minLength: 0)
-                Text(t("等待 ComputAI 的 sky-fast 使用統計", "Waiting for sky-fast usage from ComputAI"))
-                    .font(.system(size: 12*s)).foregroundStyle(.secondary).lineLimit(3)
-                Spacer(minLength: 0)
+                route(quality, quality: true, s: s)
             }
         }.lineLimit(1).minimumScaleFactor(0.75).monospacedDigit()
     }
 
-    private func detail(_ label: String, _ n: Int, _ color: Color) -> some View {
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 5, height: 5)
-            Text(label).foregroundStyle(.secondary)
-            Spacer(minLength: 2)
-            Text(count(n)).fontWeight(.medium)
-        }
+    private func route(_ row: Ledger.APIUsage?, quality: Bool, s: CGFloat) -> some View {
+        let t = entry.t
+        let meter = row?.meter
+        let label = quality ? t("訂閱等值", "Sub. equiv.") : t("API 預估", "Est. API")
+        let name = quality ? "sky-quality" : "sky-fast"
+        let color: Color = quality ? .purple : .cyan
+        return VStack(alignment: .leading, spacing: 2*s) {
+            HStack(spacing: 3*s) {
+                Text(name).font(.system(size: (small ? 11 : 13)*s, weight: .bold)).foregroundStyle(color)
+                Spacer(minLength: 1)
+                Text(label).foregroundStyle(.secondary)
+            }
+            if let row, row.fresh > 0 {
+                Spacer(minLength: 0)
+                if let meter {
+                    HStack(alignment: .firstTextBaseline, spacing: 3*s) {
+                        Text(price(meter.usd)).font(.system(size: (small ? 13 : 19)*s, weight: .bold))
+                        Spacer(minLength: 0)
+                        if let n = meter.metered {
+                            Text(t("用量 \(count(n)) 筆", "\(count(n)) metered")).foregroundStyle(.secondary)
+                        }
+                    }
+                    HStack(spacing: 3*s) {
+                        Text(count(meter.input + meter.output) + " tokens")
+                            .font(.system(size: (small ? 10 : 13)*s, weight: .medium))
+                        if small && (meter.history ?? 0) > 0 {
+                            Spacer(minLength: 0)
+                            Text(t("含回補", "incl. history")).foregroundStyle(.secondary)
+                        }
+                    }
+                    if !small {
+                        Text(t("入 \(count(meter.input)) · 出 \(count(meter.output))",
+                               "In \(count(meter.input)) · Out \(count(meter.output))"))
+                            .foregroundStyle(.secondary)
+                        if quality && (meter.history ?? 0) > 0 {
+                            Text(t("早期僅 YouTube／Telegram", "Earlier: YouTube & Telegram"))
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text(t("快取輸入 \(count(meter.cached))", "Cached input \(count(meter.cached))"))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } else {
+                    Text(t("等待用量資料", "Awaiting tokens")).foregroundStyle(.orange)
+                }
+                Spacer(minLength: 0)
+                if !small {
+                    let start = row.callsStart.map { t("\($0) 起", "Since \($0)") } ?? t("近 30 天", "Last 30 days")
+                    Text(t("\(start) · 呼叫 \(count(row.ok + row.failed)) 次",
+                           "\(start) · \(count(row.ok + row.failed)) tries")).foregroundStyle(.secondary)
+                }
+                HStack(spacing: 5*s) {
+                    if small, let start = row.callsStart {
+                        Text(String(start.prefix(5)) + t(" 起", "+")).foregroundStyle(.secondary)
+                    }
+                    Text(t("成功 ", "OK ") + count(row.ok))
+                    Text(t("失敗 ", "Failed ") + count(row.failed))
+                        .foregroundStyle(row.failed > 0 ? Color.red : Color.secondary)
+                }.font(.system(size: (small ? 10 : 11)*s, weight: .medium))
+            } else {
+                Text(t("等待同步", "Awaiting sync")).foregroundStyle(.orange)
+            }
+        }.font(.system(size: (small ? 9 : 10)*s)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
 struct SkyFastWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "ComputAISkyFast", provider: Provider()) { SkyFastTile(entry: $0) }
-            .configurationDisplayName("sky-fast API 用量 · API Usage")
-            .description("兩台 Gateway 近 30 天的 API 呼叫、token 和預估美元費用。快取已包含在輸入內。")
+            .configurationDisplayName("Gateway 用量 · Gateway Usage")
+            .description("近 30 天 sky-fast API 預估費用與 sky-quality 訂閱等值（美元）。呼叫含重試，舊用量另計。")
             .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
