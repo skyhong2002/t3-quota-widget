@@ -49,7 +49,7 @@ There is no menu bar item and no dashboard window. A small background app reads 
 | **14-Day Tokens** | small, medium | ComputAI | Daily tokens by provider, cached input included, in the same stacked bars as 14-Day Spend. |
 | **Spend by Computer** | medium | ComputAI | This month's spend per computer. |
 | **Machines** | medium, large | ComputAI | Which machines are online, with CPU, GPU, memory and power. |
-| **Upstream** | small, medium | ComputAI | Gateway inference success and T3 direct runs completed in the current and previous clock hours. Medium adds 24 hourly bars, excluded 4xx and non-inference POST counts, and affected models. |
+| **Upstream** | small, medium | ComputAI | Rolling 24-hour completion across monitored clients. First try, recovered after errors, and failed add up to the task count. Medium shows hourly recoveries and failures plus the two most affected sources. |
 
 <table>
   <tr>
@@ -69,7 +69,7 @@ There is no menu bar item and no dashboard window. A small background app reads 
     <td><img src="docs/previews/machines-large.png" alt="Machines, large"><br><b>Machines</b>: online state and live load for each machine. CPU at 80% or above and memory at 90% or above turn orange.</td>
   </tr>
   <tr>
-    <td><img src="docs/previews/upstream-medium.png" alt="Upstream, medium"><br><b>Upstream</b>: orange is the provider being full, red is your own accounts being rate-limited, grey is the gateway's cooldown answering first.</td>
+    <td><img src="docs/previews/upstream-medium.png" alt="Upstream, medium"><br><b>Upstream</b>: orange shows recoveries and red shows final failures. Each source shows failures divided by total tasks.</td>
     <td><img src="docs/previews/upstream-small.png" alt="Upstream, small"><br><b>Upstream</b>, small: the verdict, success rate and the three counts.</td>
   </tr>
 </table>
@@ -97,7 +97,7 @@ The installer copies **T3 帳號額度 Widget.app** to `/Applications` and regis
 The spend and machine widgets need [ComputAI](https://github.com/Sean-Hawks/computai) at `~/.local/bin/computai`.
 
 - **14-Day Spend, 14-Day Tokens, Spend by Computer, Machines, Upstream:** these read the ComputAI dashboard's `/api/state` on `127.0.0.1:8765`, so `computai --web` must be running. A launch agent can keep it running.
-- **Upstream** reads ComputAI’s gateway report. Set `gateway_log` per CLIProxyAPI engine. Set `upstream = yes` per computer to include client outcomes. The dashboard breaks down T3 runs, CLI responses, retries, and HAProxy ingress separately. The widget only receives totals and affected models. A stale or unreadable source shows **Partial data**. See ComputAI’s manual for source settings.
+- **Upstream** reads ComputAI’s gateway report. Set `gateway_log` per CLIProxyAPI engine. Set `upstream = yes` per computer to include client outcomes. The dashboard combines terminal T3, standalone CLI, Hermes and OpenCode outcomes. First try means no retry was observed. Failed tasks still count if HTTP returned 200. HTTP, ingress, tool and retry counts stay separate. A stale source shows **Partial data**. Older servers with no task report retain the gateway view. See ComputAI’s manual for source settings.
 - **AI Spend:** without the dashboard, the app runs the ComputAI CLI instead, at most once every 5 minutes, and keeps the last good result if a run fails. In that mode, AI Spend shows only the monthly breakdown by provider and today's total.
 
 Every Claude home configured in T3, proxy accounts included, is passed to ComputAI, so all accounts on this Mac are counted. Other computers come from ComputAI's own `[machines]` settings.

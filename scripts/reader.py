@@ -289,13 +289,22 @@ def ledger(state):
 
 
 def upstream(gateway):
-    """AI gateway health from ComputAI: provider overload vs your own accounts' 429s, counts only."""
+    """Use task outcomes when available. Keep HTTP counts for older dashboards."""
     if not gateway:
         return None
     recent = gateway.get('recent') or {}
     native = gateway.get('native') or {}
     day = gateway.get('day') or {}
-    return {'state': gateway.get('state', 'idle'), 'partial': bool(gateway.get('partial')),
+    tasks = gateway.get('tasks') or {}
+    summary = tasks.get('day') or {}
+    outcomes = None
+    if tasks:
+        outcomes = {k: summary.get(k, 0) for k in ('first', 'recovered', 'failed')}
+        outcomes['hours'] = [{k: h.get(k, 0) for k in ('recovered', 'failed')} for h in (tasks.get('hours') or [])[-24:]]
+        outcomes['sources'] = [{'name': g['name'], 'failed': g['failed'], 'total': g['total']}
+                               for g in (tasks.get('groups') or []) if g.get('total')][:2]
+    return {'state': tasks.get('state') or gateway.get('state', 'idle'), 'tasks': outcomes,
+            'partial': bool(tasks.get('partial') or gateway.get('partial')),
             'directOK': native.get('ok'), 'directRuns': native.get('runs') if gateway.get('fleet') else None,
             'client': day.get('client'), 'probes': day.get('probes'),
             'successPercent': recent.get('success_pct'),

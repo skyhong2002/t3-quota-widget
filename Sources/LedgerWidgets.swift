@@ -297,34 +297,36 @@ struct UpstreamTile: View {
             if let u {
                 if small {
                     Text(stateText(u.displayState, t)).font(.system(size: 10, weight: .semibold)).foregroundStyle(stateColor(u.displayState)).lineLimit(1).minimumScaleFactor(0.7)
-                    success(u, t, size: 23)
-                    direct(u, t)
+                    headline(u, t, size: 23)
                     Spacer(minLength: 0)
                     counts(u, t, size: 11)
                 } else {
                     HStack(alignment: .top, spacing: 14) {
                         VStack(alignment: .leading, spacing: 4) {
-                            success(u, t, size: 25)
-                            direct(u, t)
+                            headline(u, t, size: 25)
                             Spacer(minLength: 0)
                             counts(u, t, size: 11)
                         }.frame(width: 112, alignment: .leading)
-                        VStack(alignment: .leading, spacing: 4) {
-                            bars(u).frame(maxHeight: .infinity)
-                            HStack(spacing: 6) {
-                                Text(t("過去 24 小時", "Last 24 h"))
-                                Spacer(minLength: 0)
-                                if let client = u.client, let probes = u.probes {
-                                    Text("4xx \(client) · " + t("非推論", "Other POST") + " \(probes)")
-                                }
-                            }.font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-                            ForEach(Array(u.models.prefix(2).enumerated()), id: \.offset) { _, m in
+                        if let tasks = u.tasks {
+                            taskChart(tasks, t)
+                        } else {
+                            VStack(alignment: .leading, spacing: 4) {
+                                bars(u).frame(maxHeight: .infinity)
                                 HStack(spacing: 6) {
-                                    Text(m.model).lineLimit(1).truncationMode(.middle)
-                                    Spacer(minLength: 4)
-                                    if m.overloaded > 0 { Text("\(m.overloaded)").foregroundStyle(.orange) }
-                                    if m.limited > 0 { Text("\(m.limited)").foregroundStyle(.red) }
-                                }.font(.system(size: 10)).monospacedDigit()
+                                    Text(t("過去 24 小時", "Last 24 h"))
+                                    Spacer(minLength: 0)
+                                    if let client = u.client, let probes = u.probes {
+                                        Text("4xx \(client) · " + t("非推論", "Other POST") + " \(probes)")
+                                    }
+                                }.font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                                ForEach(Array(u.models.prefix(2).enumerated()), id: \.offset) { _, m in
+                                    HStack(spacing: 6) {
+                                        Text(m.model).lineLimit(1).truncationMode(.middle)
+                                        Spacer(minLength: 4)
+                                        if m.overloaded > 0 { Text("\(m.overloaded)").foregroundStyle(.orange) }
+                                        if m.limited > 0 { Text("\(m.limited)").foregroundStyle(.red) }
+                                    }.font(.system(size: 10)).monospacedDigit()
+                                }
                             }
                         }
                     }
@@ -339,6 +341,12 @@ struct UpstreamTile: View {
 
     private func stateText(_ state: String, _ t: Words) -> String {
         switch state {
+        case "task_fail": return t("多次失敗", "Repeated failures")
+        case "task_warn": return t("有任務失敗", "Task failures")
+        case "task_ok": return t("近期正常", "No recent issues")
+        case "retry": return t("有重試", "Retries detected")
+        case "signal": return t("請求異常", "Request errors")
+        case "no_tasks": return t("無已結束任務", "No finished tasks")
         case "limited": return t("你的帳號被限速", "Your accounts are rate-limited")
         case "overloaded": return t("上游滿載中", "Provider overloaded")
         case "refused": return t("gateway 冷卻中", "Gateway cooling down")
@@ -349,7 +357,59 @@ struct UpstreamTile: View {
         }
     }
     private func stateColor(_ state: String) -> Color {
-        state == "limited" ? .red : ["overloaded", "refused", "failed", "partial"].contains(state) ? .orange : state == "ok" ? .green : .secondary
+        switch state {
+        case "limited", "task_fail": return .red
+        case "ok", "task_ok": return .green
+        case "idle", "no_tasks": return .secondary
+        default: return .orange
+        }
+    }
+    @ViewBuilder private func headline(_ u: Ledger.Upstream, _ t: Words, size: CGFloat) -> some View {
+        if let d = u.tasks {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(d.total > 0 ? String(format: "%.1f%%", 100 * Double(d.completed) / Double(d.total)) : "–")
+                    .font(.system(size: size, weight: .bold)).foregroundStyle(stateColor(u.displayState))
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                Text(t("任務完成率 · 24 小時", "Completion · 24 h")).font(.system(size: 9)).foregroundStyle(.secondary)
+            }
+            Text("\(d.completed)/\(d.total) " + (u.partial == true ? t("部分資料", "partial") : t("已完成", "done")))
+                .font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(.secondary)
+                .lineLimit(1).minimumScaleFactor(0.75)
+        } else {
+            success(u, t, size: size)
+            direct(u, t)
+        }
+    }
+    private func taskChart(_ d: Ledger.Upstream.Tasks, _ t: Words) -> some View {
+        let peak = Double(max(1, d.hours.map { $0.failed + $0.recovered }.max() ?? 0))
+        return VStack(alignment: .leading, spacing: 4) {
+            GeometryReader { g in
+                HStack(alignment: .bottom, spacing: 2) {
+                    ForEach(Array(d.hours.enumerated()), id: \.offset) { _, h in
+                        VStack(spacing: 0) {
+                            Color.red.frame(height: g.size.height * Double(h.failed) / peak)
+                            Color.orange.frame(height: g.size.height * Double(h.recovered) / peak)
+                        }.clipShape(RoundedRectangle(cornerRadius: 1))
+                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    }
+                }
+            }
+            HStack {
+                Text(t("過去 24 小時", "Last 24 h"))
+                Spacer()
+                Text(t("失敗／總數", "Failed / total"))
+            }.font(.system(size: 9)).foregroundStyle(.secondary)
+            ForEach(Array(d.sources.prefix(2).enumerated()), id: \.offset) { _, item in
+                HStack(spacing: 4) {
+                    Text(item.name.replacingOccurrences(of: " Direct", with: t(" 直連", " Direct"))).lineLimit(1).minimumScaleFactor(0.75)
+                    Spacer(minLength: 0)
+                    HStack(spacing: 0) {
+                        Text("\(item.failed)").foregroundStyle(item.failed > 0 ? Color.red : Color.primary)
+                        Text(" / \(item.total)").foregroundStyle(.secondary)
+                    }
+                }.font(.system(size: 11)).monospacedDigit()
+            }
+        }
     }
     private func success(_ u: Ledger.Upstream, _ t: Words, size: CGFloat) -> some View {
         let p = u.successPercent
@@ -370,9 +430,15 @@ struct UpstreamTile: View {
     }
     private func counts(_ u: Ledger.Upstream, _ t: Words, size: CGFloat) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 0) {
-            row(t("上游過載", "Overloaded"), u.overloaded, u.overloaded >= u.busy ? .orange : .primary, .orange)
-            row(t("帳號限速", "Rate-limited"), u.limited, u.limited > 0 ? .red : .primary, .red)
-            row(t("gateway 擋下", "Held"), u.refused, u.refused > 0 ? .orange : .primary, .gray)
+            if let d = u.tasks {
+                row(t("一次成功", "First try"), d.first, .primary, .green)
+                row(t("重試成功", "Recovered"), d.recovered, d.recovered > 0 ? .orange : .primary, .orange)
+                row(t("最終失敗", "Failed"), d.failed, d.failed > 0 ? .red : .primary, .red)
+            } else {
+                row(t("上游過載", "Overloaded"), u.overloaded, u.overloaded >= u.busy ? .orange : .primary, .orange)
+                row(t("帳號限速", "Rate-limited"), u.limited, u.limited > 0 ? .red : .primary, .red)
+                row(t("gateway 擋下", "Held"), u.refused, u.refused > 0 ? .orange : .primary, .gray)
+            }
         }.font(.system(size: size)).lineLimit(1).minimumScaleFactor(0.75)
     }
     private func row(_ label: String, _ n: Int, _ color: Color, _ key: Color) -> some View {
@@ -435,7 +501,7 @@ struct UpstreamWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "ComputAIUpstream", provider: Provider()) { UpstreamTile(entry: $0) }
             .configurationDisplayName("上游狀態 · Upstream")
-            .description("ComputAI 彙整各引擎成功率、T3 直連任務完成數、過載與限速。")
+            .description("ComputAI 彙整各機器過去 24 小時的任務完成率、一次成功、重試成功與失敗次數。")
             .supportedFamilies([.systemSmall, .systemMedium])
     }
 }

@@ -139,6 +139,17 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual(u['hours'][-1], {'overloaded': 29, 'limited': 0, 'refused': 1})
         self.assertEqual([m['model'] for m in u['models']], ['m0', 'm1', 'm2'])
         self.assertNotIn('gw-host', json.dumps(u))   # counts only
+    def test_task_failure_overrides_healthy_http_and_keeps_only_totals(self):
+        tasks = {'state': 'task_fail', 'day': {'first': 1, 'recovered': 3, 'failed': 20},
+                 'hours': [{'failed': 1, 'recovered': 2, 'start': n} for n in range(25)],
+                 'groups': [{'name': 'Codex Direct', 'failed': 20, 'total': 24, 'machine': 'private-name'}]}
+        u = r.upstream({'tasks': tasks, 'state': 'ok', 'recent': {'success_pct': 100}})
+        self.assertEqual(u['state'], 'task_fail')
+        self.assertEqual((u['tasks']['first'], u['tasks']['recovered'], u['tasks']['failed']), (1, 3, 20))
+        self.assertEqual(len(u['tasks']['hours']), 24)
+        self.assertNotIn('private-name', json.dumps(u))
+        self.assertEqual(u['tasks']['sources'][0]['total'], 24)
+
     def test_upstream_keeps_client_and_gateway_windows_separate(self):
         u = r.upstream({'partial': True, 'fleet': [{'machine': 'private-host'}],
                         'native': {'runs': 8, 'ok': 5}, 'recent': {'success_pct': 100, 'client': 2},

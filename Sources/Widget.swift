@@ -39,7 +39,16 @@ struct Ledger: Codable {
         var hours: [Hour]; var models: [Model]
         var directOK: Int?; var directRuns: Int?; var partial: Bool?
         var client: Int?; var probes: Int?
-        var displayState: String { partial == true ? "partial" : state }
+        struct Tasks: Codable {
+            struct Bucket: Codable { var recovered: Int; var failed: Int }
+            struct Source: Codable { var name: String; var failed: Int; var total: Int }
+            var first: Int; var recovered: Int; var failed: Int
+            var hours: [Bucket]; var sources: [Source]
+            var completed: Int { first + recovered }
+            var total: Int { completed + failed }
+        }
+        var tasks: Tasks?
+        var displayState: String { partial == true && state != "task_fail" ? "partial" : state }
     }
     var upstream: Upstream?
 }

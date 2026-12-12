@@ -89,6 +89,12 @@ DAILY = {'days': [(NOW - dt.timedelta(days=13 - i)).date().isoformat() for i in 
 LEDGER['tokenDays'] = reader.ledger({'daily': DAILY})['tokenDays']
 OVER = [0, 0, 1, 0, 3, 2, 0, 0, 0, 1, 4, 2, 0, 0, 6, 11, 9, 4, 30, 96, 140, 118, 102, 61]
 LEDGER['upstream'] = reader.upstream({
+    'tasks': {'state': 'task_fail', 'day': {'first': 137, 'recovered': 18, 'failed': 24},
+              'hours': [{'failed': f, 'recovered': r} for f,r in zip(
+                  [0,1,0,2,0,3,0,0,0,0,0,0,1,0,0,1,0,1,2,1,4,5,2,1],
+                  [0,0,1,1,0,2,0,0,1,0,0,0,0,1,0,1,1,0,1,1,2,4,1,1])],
+              'groups': [{'name': 'Codex Direct', 'failed': 14, 'total': 26},
+                         {'name': 'Codex Proxy', 'failed': 6, 'total': 33}]},
     'state': 'overloaded', 'busy': 5, 'fleet': [{}], 'native': {'ok': 18, 'runs': 20},
     'day': {'client': 8, 'probes': 5},
     'recent': {'success_pct': 93.4, 'overloaded': 163, 'limited': 0, 'refused': 4},
