@@ -150,6 +150,27 @@ class ReaderTest(unittest.TestCase):
         self.assertNotIn('private-name', json.dumps(u))
         self.assertEqual(u['tasks']['sources'][0]['total'], 24)
 
+    def test_sky_fast_is_separate_and_allowlisted(self):
+        counts = {'ok': 5, 'failed': 3, 'fresh': 1, 'engines': 2, 'key': 'sensitive'}
+        report = r.ledger({'gateway': {'aliases': {'sky-fast': counts, 'other': {'key': 'sensitive'}},
+                                       'tasks': {'day': {'failed': 1}}}})
+        self.assertEqual(report['skyFast'], {'ok': 5, 'failed': 3, 'fresh': 1, 'engines': 2, 'partial': True})
+        self.assertNotIn('sensitive', json.dumps(report))
+        self.assertEqual(report['upstream']['tasks']['failed'], 1)
+        self.assertIsNone(r.sky_fast({'aliases': {'sky-fast': {'ok': -1}}}, 1))
+        self.assertIsNone(r.sky_fast({'state': 'ok'}, 1))
+
+    def test_api_card_trims_meter_and_omits_stale_totals(self):
+        period = {'input': 250, 'cached': 130, 'output': 60, 'usd': 0.0000433, 'key': 'private'}
+        meter = {'since': 1797092700, 'fresh': 2, 'today': period, 'month': period, 'gap': False}
+        gateway = {'aliases': {'sky-fast': {'ok': 2, 'failed': 1, 'fresh': 2, 'engines': 2, 'meter': meter}}}
+        row = r.sky_fast(gateway, 1797092800)
+        self.assertNotIn('private', json.dumps(row))
+        self.assertEqual(row['meter']['today']['usd'], 0.0000433)
+        self.assertFalse(row['meter']['gap'])
+        meter['fresh'] = 0
+        self.assertNotIn('meter', r.sky_fast(gateway, 1797092800))
+
     def test_upstream_keeps_client_and_gateway_windows_separate(self):
         u = r.upstream({'partial': True, 'fleet': [{'machine': 'private-host'}],
                         'native': {'runs': 8, 'ok': 5}, 'recent': {'success_pct': 100, 'client': 2},

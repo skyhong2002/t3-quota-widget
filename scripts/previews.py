@@ -88,6 +88,12 @@ DAILY = {'days': [(NOW - dt.timedelta(days=13 - i)).date().isoformat() for i in 
          'tokens': {'claude': [c * 635000 for c, _ in DAYS], 'codex': [x * 3130000 for _, x in DAYS]}}
 LEDGER['tokenDays'] = reader.ledger({'daily': DAILY})['tokenDays']
 OVER = [0, 0, 1, 0, 3, 2, 0, 0, 0, 1, 4, 2, 0, 0, 6, 11, 9, 4, 30, 96, 140, 118, 102, 61]
+LEDGER['skyFast'] = reader.sky_fast({'aliases': {'sky-fast': {
+    'ok': 318, 'failed': 7, 'fresh': 2, 'engines': 2, 'partial': False,
+    'meter': {'since': 1, 'fresh': 2, 'gap': False, 'month_partial': False,
+              'today': {'input': 1450000, 'cached': 400000, 'output': 298000, 'usd': 0.258},
+              'month': {'input': 18200000, 'cached': 2450000, 'output': 3800000, 'usd': 3.4995}}}}},
+    NOW.timestamp())
 LEDGER['upstream'] = reader.upstream({
     'tasks': {'state': 'task_fail', 'day': {'first': 137, 'recovered': 18, 'failed': 24},
               'hours': [{'failed': f, 'recovered': r} for f,r in zip(
@@ -155,6 +161,8 @@ MainActor.assumeIsolated {
         ("machines-medium", M, AnyView(MachinesTile(entry: e))),
         ("ai-tokens-medium", M, AnyView(TrendTile(entry: e, tokens: true))),
         ("ai-tokens-small", S, AnyView(TrendTile(entry: e, tokens: true, family: .systemSmall))),
+        ("sky-fast-medium", M, AnyView(SkyFastTile(entry: e))),
+        ("sky-fast-small", S, AnyView(SkyFastTile(entry: e, family: .systemSmall))),
         ("upstream-medium", M, AnyView(UpstreamTile(entry: e))),
         ("upstream-small", S, AnyView(UpstreamTile(entry: e, family: .systemSmall))),
     ]

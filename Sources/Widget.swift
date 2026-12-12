@@ -51,6 +51,15 @@ struct Ledger: Codable {
         var displayState: String { partial == true && state != "task_fail" ? "partial" : state }
     }
     var upstream: Upstream?
+    struct APIUsage: Codable {
+        struct Amount: Codable { var input: Int; var cached: Int; var output: Int; var usd: Double? }
+        struct Meter: Codable {
+            var today: Amount; var month: Amount; var start: String?; var gap: Bool; var monthPartial: Bool
+        }
+        var ok: Int; var failed: Int; var fresh: Int; var engines: Int; var partial: Bool
+        var meter: Meter?
+    }
+    var skyFast: APIUsage?
 }
 struct AccountPace: Codable {
     struct Window: Codable { var title: String; var percentLeft: Double; var elapsedPercent: Double; var resetsIn: Double; var runsOutIn: Double? }
@@ -422,6 +431,7 @@ struct TokenWidget: Widget {
 struct ComputAIWidgets: WidgetBundle {
     var body: some Widget {
         SpendWidget()
+        SkyFastWidget()
         TokenWidget()
         PaceWidget()
         TrendWidget()

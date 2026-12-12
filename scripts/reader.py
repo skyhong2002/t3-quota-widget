@@ -285,7 +285,42 @@ def ledger(state):
                                for d in state.get('devices', [])), key=lambda d: -d['usd']),
             'machines': machines, 'days': days, 'tokenDays': token_days,
             'unpricedModels': len(state.get('unpriced_models') or []),
+            'skyFast': sky_fast(state.get('gateway'), state.get('time', time.time())),
             'upstream': upstream(state.get('gateway'))}
+
+
+def sky_fast(gateway, now):
+    """Publish only daily counts, token totals and price estimates for the API card."""
+    fast = ((gateway or {}).get('aliases') or {}).get('sky-fast')
+    if not isinstance(fast, dict):
+        return None
+    def counts(row, fields):
+        if not isinstance(row, dict) or not all(type(row.get(k)) is int and 0 <= row[k] < 2**60 for k in fields):
+            return None
+        return {k: row[k] for k in fields}
+    usage = counts(fast, ('ok', 'failed', 'fresh', 'engines'))
+    if not usage:
+        return None
+    usage['partial'] = bool(fast.get('partial') or fast['fresh'] < fast['engines'])
+    meter = fast.get('meter') or {}
+    status = counts(meter, ('fresh', 'since'))
+    if not status or not status['fresh'] or status['since'] > now + 60:
+        return usage
+    for period in ('today', 'month'):
+        source = meter.get(period)
+        amount = counts(source, ('input', 'cached', 'output'))
+        if not amount or amount['cached'] > amount['input']:
+            return usage
+        usd = source.get('usd')
+        amount['usd'] = usd if type(usd) in (int, float) and 0 <= usd < 1e15 else None
+        status[period] = amount
+    since = time.localtime(status.pop('since'))
+    if since[:3] == time.localtime(now)[:3]:
+        status['start'] = time.strftime('%H:%M', since)
+    status['gap'] = bool(meter.get('gap') or status['fresh'] < usage['engines'])
+    status['monthPartial'] = bool(meter.get('month_partial') or status['gap'])
+    usage['meter'] = status
+    return usage
 
 
 def upstream(gateway):

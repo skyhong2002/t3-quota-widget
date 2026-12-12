@@ -505,3 +505,116 @@ struct UpstreamWidget: Widget {
             .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
+
+/// Real API calls are separate from subscription usage at equivalent API prices.
+struct SkyFastTile: View {
+    let entry: Entry
+    @Environment(\.widgetFamily) var family
+    private var small: Bool { family == .systemSmall }
+
+    var body: some View {
+        Fitted { scale in layout(scale) }.containerBackground(.background, for: .widget)
+    }
+
+    private func price(_ value: Double?) -> String {
+        guard let v = value else { return "–" }
+        if v > 0 && v < 0.000001 { return "<$0.000001" }
+        let digits = v == 0 || v >= 1 ? 2 : v >= 0.01 ? 4 : 6
+        return String(format: "$%.*f", digits, v)
+    }
+
+    private func count(_ n: Int) -> String {
+        if n < 100_000 { return n.formatted() }
+        return n.formatted(.number.notation(.compactName).precision(.significantDigits(1...3)))
+    }
+
+    private func layout(_ s: CGFloat) -> some View {
+        let t = entry.t
+        let api = entry.ledger?.skyFast
+        let incomplete = api?.partial == true || api?.meter?.gap == true || api?.meter == nil
+        let status = api.map { a in
+            a.fresh == 0 ? t("未更新", "Stale") :
+                incomplete ? t("部分資料", "Partial") :
+                small ? t("今日", "Today") : t("\(a.fresh)/\(a.engines) 引擎", "\(a.fresh)/\(a.engines) engines")
+        } ?? ""
+        return VStack(alignment: .leading, spacing: 4*s) {
+            WidgetHeader(title: "sky-fast API", source: small ? "" : "gpt-6-luna", trailing: status,
+                         trailingColor: incomplete ? .orange : .secondary,
+                         updatedAt: entry.ledger?.updatedAt, date: entry.date, t: t, s: s)
+            if let api {
+                Spacer(minLength: 0)
+                HStack(spacing: 14*s) {
+                    VStack(alignment: .leading, spacing: 2*s) {
+                        Text(t("今日預估 · USD", "Est. today · USD")).font(.system(size: 10*s)).foregroundStyle(.secondary)
+                        Text(price(api.meter?.today.usd)).font(.system(size: (small ? 21 : 23)*s, weight: .bold))
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                        if let m = api.meter {
+                            Text(count(m.today.input + m.today.output) + " tokens")
+                                .font(.system(size: 12*s, weight: .medium))
+                        } else {
+                            Text(t("等待用量資料", "Awaiting tokens")).font(.system(size: 10*s)).foregroundStyle(.orange)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    if !small, let m = api.meter {
+                        VStack(alignment: .leading, spacing: 4*s) {
+                            detail(t("輸入", "Input"), m.today.input, .cyan)
+                            detail(t("其中快取", "Cached input"), m.today.cached, .secondary)
+                            detail(t("輸出", "Output"), m.today.output, .purple)
+                        }.font(.system(size: 11*s)).frame(width: 148*s)
+                    }
+                }
+                Spacer(minLength: 0)
+                Divider()
+                HStack(spacing: 8*s) {
+                    if api.fresh == 0 {
+                        Text(t("呼叫統計未更新", "Call counts stale")).foregroundStyle(.orange)
+                    } else {
+                        if !small {
+                            Text(t("今日 \(count(api.ok+api.failed)) 次呼叫", "\(count(api.ok+api.failed)) calls today"))
+                        }
+                        Spacer(minLength: 0)
+                        Text(t("成功 ", "OK ") + count(api.ok))
+                        Text(t("失敗 ", "Failed ") + count(api.failed))
+                            .foregroundStyle(api.failed > 0 ? Color.red : Color.secondary)
+                    }
+                }.font(.system(size: (small ? 10 : 11)*s, weight: .medium))
+                if let m = api.meter {
+                    HStack(spacing: 4*s) {
+                        if let start = m.start {
+                            Text(t("用量自 \(start) 起", "Metered from \(start)"))
+                        } else if m.gap {
+                            Text(t("用量有缺漏", "Usage incomplete")).foregroundStyle(.orange)
+                        }
+                        if !small || (m.start == nil && !m.gap) {
+                            Spacer(minLength: 0)
+                            Text((m.monthPartial ? t("本月已記錄 ", "Month recorded ") : t("本月預估 ", "Est. month ")) + price(m.month.usd))
+                        }
+                    }.font(.system(size: 10*s)).foregroundStyle(.secondary)
+                }
+            } else {
+                Spacer(minLength: 0)
+                Text(t("等待 ComputAI 的 sky-fast 使用統計", "Waiting for sky-fast usage from ComputAI"))
+                    .font(.system(size: 12*s)).foregroundStyle(.secondary).lineLimit(3)
+                Spacer(minLength: 0)
+            }
+        }.lineLimit(1).minimumScaleFactor(0.75).monospacedDigit()
+    }
+
+    private func detail(_ label: String, _ n: Int, _ color: Color) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 5, height: 5)
+            Text(label).foregroundStyle(.secondary)
+            Spacer(minLength: 2)
+            Text(count(n)).fontWeight(.medium)
+        }
+    }
+}
+
+struct SkyFastWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "ComputAISkyFast", provider: Provider()) { SkyFastTile(entry: $0) }
+            .configurationDisplayName("sky-fast API 用量 · API Usage")
+            .description("兩台 Gateway 的 API 呼叫、token 和預估美元費用。快取已包含在輸入內。")
+            .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
