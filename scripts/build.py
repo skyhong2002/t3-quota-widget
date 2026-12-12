@@ -28,6 +28,11 @@ if '--install' in sys.argv:
     for bundle in (app, dest):
         subprocess.run(['pluginkit','-r',str(bundle/'Contents/PlugIns/T3Widget.appex')],capture_output=True)
         subprocess.run([lsregister,'-u',str(bundle)],capture_output=True)
+    # Clear this extension's cached Edit Widgets gallery snapshots so layout changes show up.
+    snapshots = home/'Library/Containers/tw.skyhong.t3usage.widget/Data/SystemData/com.apple.chrono/snapshots'
+    if snapshots.is_dir():
+        for child in snapshots.iterdir():
+            shutil.rmtree(child) if child.is_dir() else child.unlink()
     if dest.exists(): shutil.rmtree(dest)
     shutil.copytree(app,dest)
     shared = pathlib.Path('/Users/Shared/T3QuotaWidget'); shared.mkdir(exist_ok=True); shared.chmod(0o700)

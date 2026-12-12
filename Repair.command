@@ -9,6 +9,11 @@ for TASK_BUNDLE in "$TASK_WIDGET_ROOT/build/T3 帳號額度 Widget.app" "$TASK_I
   /usr/bin/pluginkit -r "$TASK_BUNDLE/Contents/PlugIns/T3Widget.appex" || true
   "$TASK_LSREGISTER" -u "$TASK_BUNDLE" || true
 done
+# Clear this extension's cached Edit Widgets gallery snapshots so updated layouts render fresh previews.
+TASK_SNAPSHOTS="$HOME/Library/Containers/tw.skyhong.t3usage.widget/Data/SystemData/com.apple.chrono/snapshots"
+if [ -d "$TASK_SNAPSHOTS" ]; then
+  /usr/bin/find "$TASK_SNAPSHOTS" -mindepth 1 -maxdepth 1 -exec /bin/rm -rf -- {} +
+fi
 "$TASK_LSREGISTER" -f "$TASK_INSTALLED"
 /usr/bin/pluginkit -a "$TASK_INSTALLED/Contents/PlugIns/T3Widget.appex"
 /usr/bin/pluginkit -e use -i tw.skyhong.t3usage.widget
