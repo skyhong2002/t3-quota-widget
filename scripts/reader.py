@@ -293,7 +293,11 @@ def upstream(gateway):
     if not gateway:
         return None
     recent = gateway.get('recent') or {}
-    return {'state': gateway.get('state', 'idle'),
+    native = gateway.get('native') or {}
+    day = gateway.get('day') or {}
+    return {'state': gateway.get('state', 'idle'), 'partial': bool(gateway.get('partial')),
+            'directOK': native.get('ok'), 'directRuns': native.get('runs') if gateway.get('fleet') else None,
+            'client': day.get('client'), 'probes': day.get('probes'),
             'successPercent': recent.get('success_pct'),
             'overloaded': recent.get('overloaded', 0), 'limited': recent.get('limited', 0),
             'refused': recent.get('refused', 0), 'busy': gateway.get('busy', 5),

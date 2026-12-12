@@ -89,7 +89,8 @@ DAILY = {'days': [(NOW - dt.timedelta(days=13 - i)).date().isoformat() for i in 
 LEDGER['tokenDays'] = reader.ledger({'daily': DAILY})['tokenDays']
 OVER = [0, 0, 1, 0, 3, 2, 0, 0, 0, 1, 4, 2, 0, 0, 6, 11, 9, 4, 30, 96, 140, 118, 102, 61]
 LEDGER['upstream'] = reader.upstream({
-    'state': 'overloaded', 'busy': 5,
+    'state': 'overloaded', 'busy': 5, 'fleet': [{}], 'native': {'ok': 18, 'runs': 20},
+    'day': {'client': 8, 'probes': 5},
     'recent': {'success_pct': 93.4, 'overloaded': 163, 'limited': 0, 'refused': 4},
     'hours': [{'overloaded': o, 'limited': 1 if i in (19, 20) else 0, 'refused': 3 if i == 15 else 0} for i, o in enumerate(OVER)],
     'models': [{'model': 'gpt-6.2-sol', 'overloaded': 402, 'limited': 2}, {'model': 'gpt-6-luna', 'overloaded': 188, 'limited': 0}]})

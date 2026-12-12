@@ -37,6 +37,9 @@ struct Ledger: Codable {
         struct Model: Codable { var model: String; var overloaded: Int; var limited: Int }
         var state: String; var successPercent: Double?; var overloaded: Int; var limited: Int; var refused: Int; var busy: Int
         var hours: [Hour]; var models: [Model]
+        var directOK: Int?; var directRuns: Int?; var partial: Bool?
+        var client: Int?; var probes: Int?
+        var displayState: String { partial == true ? "partial" : state }
     }
     var upstream: Upstream?
 }

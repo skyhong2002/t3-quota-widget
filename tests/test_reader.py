@@ -139,6 +139,15 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual(u['hours'][-1], {'overloaded': 29, 'limited': 0, 'refused': 1})
         self.assertEqual([m['model'] for m in u['models']], ['m0', 'm1', 'm2'])
         self.assertNotIn('gw-host', json.dumps(u))   # counts only
+    def test_upstream_keeps_client_and_gateway_windows_separate(self):
+        u = r.upstream({'partial': True, 'fleet': [{'machine': 'private-host'}],
+                        'native': {'runs': 8, 'ok': 5}, 'recent': {'success_pct': 100, 'client': 2},
+                        'day': {'client': 17, 'probes': 30}})
+        self.assertEqual((u['successPercent'], u['directOK'], u['directRuns']), (100, 5, 8))
+        self.assertEqual((u['client'], u['probes'], u['partial']), (17, 30, True))
+        self.assertNotIn('private-host', json.dumps(u))
+        self.assertIsNone(r.upstream({'recent': {}})['directRuns'])
+
     def test_ledger_includes_gemini_in_trend_and_yesterday(self):
         state = {'daily': {'days': ['2026-11-20', '2026-11-21'],
                            'sources': {'claude': [1, 2], 'codex': [3, 4], 'gemini': [5, 6],

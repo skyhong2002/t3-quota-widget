@@ -49,7 +49,7 @@ There is no menu bar item and no dashboard window. A small background app reads 
 | **14-Day Tokens** | small, medium | ComputAI | Daily tokens by provider, cached input included, in the same stacked bars as 14-Day Spend. |
 | **Spend by Computer** | medium | ComputAI | This month's spend per computer. |
 | **Machines** | medium, large | ComputAI | Which machines are online, with CPU, GPU, memory and power. |
-| **Upstream** | small, medium | ComputAI | From an AI gateway's log: success rate, provider overload (everyone sees it) and 429s on your own accounts over the last two hours. Medium adds 24 hourly bars and the most affected models. |
+| **Upstream** | small, medium | ComputAI | Gateway inference success and T3 direct runs completed in the current and previous clock hours. Medium adds 24 hourly bars, excluded 4xx and non-inference POST counts, and affected models. |
 
 <table>
   <tr>
@@ -97,7 +97,7 @@ The installer copies **T3 帳號額度 Widget.app** to `/Applications` and regis
 The spend and machine widgets need [ComputAI](https://github.com/Sean-Hawks/computai) at `~/.local/bin/computai`.
 
 - **14-Day Spend, 14-Day Tokens, Spend by Computer, Machines, Upstream:** these read the ComputAI dashboard's `/api/state` on `127.0.0.1:8765`, so `computai --web` must be running. A launch agent can keep it running.
-- **Upstream:** also needs `gateway_log` set on the machine that runs the gateway in ComputAI's `config.ini` (see ComputAI's manual).
+- **Upstream** reads ComputAI’s gateway report. Set `gateway_log` per CLIProxyAPI engine. Set `upstream = yes` per computer to include client outcomes. The dashboard breaks down T3 runs, CLI responses, retries, and HAProxy ingress separately. The widget only receives totals and affected models. A stale or unreadable source shows **Partial data**. See ComputAI’s manual for source settings.
 - **AI Spend:** without the dashboard, the app runs the ComputAI CLI instead, at most once every 5 minutes, and keeps the last good result if a run fails. In that mode, AI Spend shows only the monthly breakdown by provider and today's total.
 
 Every Claude home configured in T3, proxy accounts included, is passed to ComputAI, so all accounts on this Mac are counted. Other computers come from ComputAI's own `[machines]` settings.

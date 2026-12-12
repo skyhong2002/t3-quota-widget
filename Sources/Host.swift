@@ -67,6 +67,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
                        interval: 1800, force: forceReload)
             try reload(["ComputAITokens"], when: ["days": ledger["tokenDays"] ?? NSNull(),
                        "language": published["language"] ?? NSNull()], interval: 1800, force: forceReload)
+            try reload(["ComputAIUpstream"], when: ["health": ledger["upstream"] ?? NSNull(),
+                       "language": published["language"] ?? NSNull()], interval: 300, force: forceReload)
             if forceReload { WidgetCenter.shared.reloadTimelines(ofKind: "ComputAIMachines") }
         } catch { print(error); fflush(stdout) }
     }
