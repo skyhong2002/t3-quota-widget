@@ -151,10 +151,10 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual(u['tasks']['sources'][0]['total'], 24)
 
     def test_sky_fast_is_separate_and_allowlisted(self):
-        counts = {'ok': 5, 'failed': 3, 'fresh': 1, 'engines': 2, 'key': 'sensitive'}
+        counts = {'window_start': 10, 'ok': 5, 'failed': 3, 'fresh': 1, 'engines': 2, 'key': 'sensitive'}
         report = r.ledger({'gateway': {'aliases': {'sky-fast': counts, 'other': {'key': 'sensitive'}},
                                        'tasks': {'day': {'failed': 1}}}})
-        self.assertEqual(report['skyFast'], {'ok': 5, 'failed': 3, 'fresh': 1, 'engines': 2, 'partial': True})
+        self.assertEqual(report['skyFast'], {'ok': 5, 'failed': 3, 'fresh': 1, 'engines': 2, 'partial': True, 'callsStart': None})
         self.assertNotIn('sensitive', json.dumps(report))
         self.assertEqual(report['upstream']['tasks']['failed'], 1)
         self.assertIsNone(r.sky_fast({'aliases': {'sky-fast': {'ok': -1}}}, 1))
@@ -162,12 +162,20 @@ class ReaderTest(unittest.TestCase):
 
     def test_api_card_trims_meter_and_omits_stale_totals(self):
         period = {'input': 250, 'cached': 130, 'output': 60, 'usd': 0.0000433, 'key': 'private'}
-        meter = {'since': 1797092700, 'fresh': 2, 'today': period, 'month': period, 'gap': False}
-        gateway = {'aliases': {'sky-fast': {'ok': 2, 'failed': 1, 'fresh': 2, 'engines': 2, 'meter': meter}}}
+        meter = {'since': 1797092700, 'fresh': 2, 'rolling30': period, 'gap': False}
+        gateway = {'aliases': {'sky-fast': {'ok': 2, 'failed': 1, 'fresh': 2, 'engines': 2, 'meter': meter,
+                    'window_start': 1794501000, 'calls_since': 1797081600}}}
         row = r.sky_fast(gateway, 1797092800)
         self.assertNotIn('private', json.dumps(row))
-        self.assertEqual(row['meter']['today']['usd'], 0.0000433)
+        self.assertEqual(row['meter']['usd'], 0.0000433)
+        self.assertNotEqual(row['meter']['start'], row['callsStart'])
+        self.assertNotIn('month', row['meter'])
+        self.assertNotIn('today', row['meter'])
+        meter['since'] = 1794501000
+        self.assertIsNone(r.sky_fast(gateway, 1797092800)['meter']['start'])
         self.assertFalse(row['meter']['gap'])
+        legacy = {'ok': 2, 'failed': 1, 'fresh': 2, 'engines': 2, 'meter': {'today': period}}
+        self.assertIsNone(r.sky_fast({'aliases': {'sky-fast': legacy}}, 1797092800))
         meter['fresh'] = 0
         self.assertNotIn('meter', r.sky_fast(gateway, 1797092800))
 

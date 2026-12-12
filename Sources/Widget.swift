@@ -52,10 +52,11 @@ struct Ledger: Codable {
     }
     var upstream: Upstream?
     struct APIUsage: Codable {
-        struct Amount: Codable { var input: Int; var cached: Int; var output: Int; var usd: Double? }
         struct Meter: Codable {
-            var today: Amount; var month: Amount; var start: String?; var gap: Bool; var monthPartial: Bool
+            var input: Int; var cached: Int; var output: Int; var usd: Double?
+            var start: String?; var gap: Bool
         }
+        var callsStart: String?
         var ok: Int; var failed: Int; var fresh: Int; var engines: Int; var partial: Bool
         var meter: Meter?
     }

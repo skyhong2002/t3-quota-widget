@@ -290,7 +290,7 @@ def ledger(state):
 
 
 def sky_fast(gateway, now):
-    """Publish only daily counts, token totals and price estimates for the API card."""
+    """Publish only rolling 30-day counts, token totals and price estimates for the API card."""
     fast = ((gateway or {}).get('aliases') or {}).get('sky-fast')
     if not isinstance(fast, dict):
         return None
@@ -298,28 +298,31 @@ def sky_fast(gateway, now):
         if not isinstance(row, dict) or not all(type(row.get(k)) is int and 0 <= row[k] < 2**60 for k in fields):
             return None
         return {k: row[k] for k in fields}
+    window = fast.get('window_start')
+    if type(window) is not int or not 0 <= window <= now:
+        return None  # Never label a legacy daily snapshot as a 30-day total.
+    def coverage(since):
+        if type(since) is int and window < since <= now + 60:
+            return time.strftime('%m/%d %H:%M', time.localtime(since))
+        return None
     usage = counts(fast, ('ok', 'failed', 'fresh', 'engines'))
     if not usage:
         return None
     usage['partial'] = bool(fast.get('partial') or fast['fresh'] < fast['engines'])
+    usage['callsStart'] = coverage(fast.get('calls_since'))
     meter = fast.get('meter') or {}
     status = counts(meter, ('fresh', 'since'))
     if not status or not status['fresh'] or status['since'] > now + 60:
         return usage
-    for period in ('today', 'month'):
-        source = meter.get(period)
-        amount = counts(source, ('input', 'cached', 'output'))
-        if not amount or amount['cached'] > amount['input']:
-            return usage
-        usd = source.get('usd')
-        amount['usd'] = usd if type(usd) in (int, float) and 0 <= usd < 1e15 else None
-        status[period] = amount
-    since = time.localtime(status.pop('since'))
-    if since[:3] == time.localtime(now)[:3]:
-        status['start'] = time.strftime('%H:%M', since)
-    status['gap'] = bool(meter.get('gap') or status['fresh'] < usage['engines'])
-    status['monthPartial'] = bool(meter.get('month_partial') or status['gap'])
-    usage['meter'] = status
+    source = meter.get('rolling30')
+    amount = counts(source, ('input', 'cached', 'output'))
+    if not amount or amount['cached'] > amount['input']:
+        return usage
+    usd = source.get('usd')
+    amount['usd'] = usd if type(usd) in (int, float) and 0 <= usd < 1e15 else None
+    amount['start'] = coverage(status['since'])
+    amount['gap'] = bool(meter.get('gap') or status['fresh'] < usage['engines'])
+    usage['meter'] = amount
     return usage
 
 
