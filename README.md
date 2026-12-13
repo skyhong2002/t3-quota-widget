@@ -43,7 +43,7 @@ There is no menu bar item and no dashboard window. A small background app reads 
 | **Limit Pace** | medium, large | T3 Code | For each account, whether each window runs out before it resets at the current pace. Medium shows each account's most urgent window. Large shows all windows. |
 | **Account Quotas** | large | T3 Code | All accounts: plan when T3 reports one, quota left, time to reset, and Codex reset credits. |
 | **Claude 1–3, Codex 1–2** | medium, large | T3 Code or a usage hub | One account per widget, in larger type. |
-| **Antigravity · Gemini** | medium, large | T3 Code | Gemini 5-hour and weekly quotas for one pinned Google account (see [Configuration](#configuration)). |
+| **Antigravity · Gemini** | medium, large | T3 Code | Gemini 5-hour and weekly quotas for up to two pinned Google accounts (see [Configuration](#configuration)). |
 | **AI Spend** | small, medium | ComputAI | Total and per-provider costs at API list prices. Small shows today and this month. Medium adds yesterday. |
 | **Gateway Usage** | small, medium | ComputAI | Rolling 30-day sky-fast API estimate and sky-quality subscription equivalent, with metered tokens and gateway attempts for each route. |
 | **14-Day Spend** | medium | ComputAI | Daily Claude, Codex, and Gemini spend (when Gemini has usage). |
@@ -166,13 +166,13 @@ The account cards follow the T3 provider instance IDs listed in `SOURCES` at the
 
 ### Antigravity
 
-Pin one Google account by saving its email to `~/Library/Application Support/T3UsageDesktop/antigravity.json`:
+Pin the first Google account with `email` and optionally add `secondEmail` for **Antigravity · Gemini 2** in `~/Library/Application Support/T3UsageDesktop/antigravity.json`:
 
 ```json
-{"email": "you@example.com"}
+{"email": "you@example.com", "secondEmail": "work@example.com"}
 ```
 
-The card reads T3's own Antigravity provider with that display name. Turn on **Usage access** for that provider in T3 Code → **Settings → Providers**. T3 then reads the limits with Google's own Antigravity CLI.
+Each card reads the T3 Antigravity provider whose display name matches its email. The second card requires T3 to report the matching signed-in email. If both providers share the default CLI login, sign in to the second provider separately in T3 Code. Turn on **Usage access** for that provider in T3 Code → **Settings → Providers**. T3 then reads the limits with Google's own Antigravity CLI.
 
 > [!WARNING]
 > **Don't put an Antigravity login behind CLIProxyAPI or any other proxy.** Google's Antigravity terms forbid using an Antigravity login through third-party software, wrappers or proxies, even for personal use. Google suspends accounts that do, and the error is `403 This service has been disabled in this account for violation of Terms of Service`. Once suspended, even Google's own CLI and app stop working for that account. CLIProxyAPI users have reported this many times ([#1637](https://github.com/router-for-me/CLIProxyAPI/issues/1637), [#1814](https://github.com/router-for-me/CLIProxyAPI/issues/1814)), and a reply on Google's developer forum cites the terms against it ([forum](https://discuss.ai.google.dev/t/please-allow-personal-use-of-antigravity-subscriptions-in-third-party-coding-tools/202740)). T3 Code's own Antigravity provider runs Google's official CLI, and a forum answer says it is allowed ([forum answer](https://discuss.ai.google.dev/t/tos-clarification-is-t3-code-official-antigravity-acp-agent-permitted-under-the-antigravity-terms-of-service/192027/2), [t3code#40713](https://github.com/pingdotgg/t3code/issues/40713)). The reader still accepts an Antigravity account from a usage hub if one reports it, but adding one to a hub is not a supported setup.

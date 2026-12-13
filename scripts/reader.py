@@ -442,7 +442,7 @@ def keep_last_good(accounts):
             if not account.get('plan') and previous.get('plan'):
                 account = dict(account, plan=previous['plan'])
             saved[account['id']] = {key: value for key, value in account.items() if key != 'staleReason'}
-        elif previous:
+        elif previous and account.get('staleReason') != 'verifyAccount':
             reason = account.get('staleReason')
             account = dict(previous, staleReason=reason) if reason else previous
         result.append(account)
@@ -624,7 +624,7 @@ def hub_accounts(settings, now=None):
     return accounts
 
 
-def agy_account(settings, email, hub=()):
+def agy_account(settings, email, hub=(), *, require_email=False):
     """The pinned Antigravity account: from T3's own Antigravity provider when it has usage access,
     otherwise from a usage hub that holds the same Google account, whichever checked last."""
     expected = email.strip().lower()
@@ -636,7 +636,15 @@ def agy_account(settings, email, hub=()):
                 (config.get('displayName') or '').strip().lower() != expected:
             continue
         try:
-            limits = json.loads((CACHE / (source + '.json')).read_text()).get('usageLimits') or {}
+            data = json.loads((CACHE / (source + '.json')).read_text())
+            if data.get('driver', 'antigravity') != 'antigravity' or data.get('instanceId', source) != source:
+                continue
+            limits = data.get('usageLimits') or {}
+            # Without a profile login, T3 may use the same default CLI account for both providers.
+            actual = ((data.get('auth') or {}).get('email') or '').strip().lower()
+            if (actual or require_email) and actual != expected:
+                result['staleReason'] = 'verifyAccount'
+                continue
         except (OSError, ValueError, AttributeError):
             continue
         if limits.get('needsUsageAccess'):
@@ -661,7 +669,24 @@ def agy_account(settings, email, hub=()):
             usage = dict(remote, source='hub')
     if usage:
         result['usage'] = usage
+        if result.get('staleReason') == 'verifyAccount':
+            del result['staleReason']
     return result
+
+
+def agy_accounts(settings, hub=()):
+    try:
+        config = json.loads(AGY_ACCOUNT.read_text())
+        first = config['email'].strip()
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        return []
+    if not first:
+        return []
+    accounts = [agy_account(settings, first, hub)]
+    second = config.get('secondEmail')
+    if isinstance(second, str) and second.strip() and second.strip().lower() != first.lower():
+        accounts.append(agy_account(settings, second.strip(), require_email=True))
+    return accounts
 
 
 def build_snapshot(settings):
@@ -675,12 +700,7 @@ def build_snapshot(settings):
             expected = config.get('displayName', source)
             provider = 'codex' if source.startswith('codex') else 'claude'
             accounts.append({'id': provider + '/t3:' + hashlib.sha256((source + ':' + expected.strip().lower()).encode()).hexdigest(), 'provider': provider, 'label': expected})
-    try:
-        email = json.loads(AGY_ACCOUNT.read_text())['email'].strip()
-        if email:
-            accounts.append(agy_account(settings, email, hub))
-    except (OSError, ValueError, KeyError, AttributeError, TypeError):
-        pass
+    accounts.extend(agy_accounts(settings, hub))
     try:
         accounts = keep_last_good(accounts)
     except (OSError, TypeError, KeyError):

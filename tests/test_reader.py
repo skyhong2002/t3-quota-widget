@@ -3,6 +3,33 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location('reader', pathlib.Path(__file__).resolve().parents[1]/'scripts/reader.py')
 r = importlib.util.module_from_spec(spec); spec.loader.exec_module(r)
 class ReaderTest(unittest.TestCase):
+    def test_second_gemini_card_requires_a_separate_verified_login(self):
+        first, second = 'one@example.test', 'two@example.test'
+        settings = {'providerInstances': {
+            key: {'driver': 'antigravity', 'enabled': True, 'displayName': email}
+            for key, email in [('b', second), ('a', first)]}}
+        with tempfile.TemporaryDirectory() as directory, patch.object(r, 'CACHE', pathlib.Path(directory)), \
+                patch.object(r, 'AGY_ACCOUNT', pathlib.Path(directory)/'pins.json'), \
+                patch.object(r, 'LAST_GOOD', pathlib.Path(directory)/'last.json'):
+            limits = {'checkedAt': '2026-12-10T00:00:00Z', 'windows': [{'id': 'gemini-weekly', 'usedPercent': 40}]}
+            (r.CACHE/'a.json').write_text(json.dumps({'usageLimits': limits}))
+            for extra in [{}, {'secondEmail': ' ONE@example.test '}, {'secondEmail': None}]:
+                r.AGY_ACCOUNT.write_text(json.dumps({'email': first, **extra}))
+                self.assertEqual([a['label'] for a in r.agy_accounts(settings)], [first])
+            r.AGY_ACCOUNT.write_text(json.dumps({'email': first, 'secondEmail': second}))
+            limits['windows'][0]['usedPercent'] = 15
+            for email in [second.upper(), first, None]:
+                (r.CACHE/'b.json').write_text(json.dumps({'driver': 'antigravity', 'instanceId': 'b',
+                    'auth': {'email': email}, 'usageLimits': limits}))
+                a, b = r.keep_last_good(r.agy_accounts(settings))
+                self.assertEqual((a['label'], b['label']), (first, second))
+                self.assertEqual(a['usage']['usageRows'][0]['percentLeft'], 60)
+                if email == second.upper():
+                    self.assertEqual(b['usage']['usageRows'][0]['percentLeft'], 85)
+                else:
+                    self.assertNotIn('usage', b)
+                    self.assertEqual(b['staleReason'], 'verifyAccount')
+
     def test_agy_card_only_reads_the_pinned_accounts_gemini_windows(self):
         email = 'pinned@example.test'
         limits = {'checkedAt': '2026-11-21T00:00:00Z', 'windows': [

@@ -94,6 +94,7 @@ struct Words {
     /// What to do about an old quota, when the reader knows; otherwise the generic warning.
     func stale(_ reason: String?) -> String {
         switch reason {
+        case "verifyAccount": self("請在 T3 Code 登入此 Google 帳號", "Sign in to this Google account in T3 Code")
         case "signedOut": self("需重新登入", "Sign in again")
         case "usageAccess": self("需允許用量存取", "Allow usage access")
         case "rateLimited": self("查詢被限流", "Rate limited")
@@ -203,15 +204,15 @@ struct Tile: View {
                     if let usage = account.usage {
                         ForEach(Array(usage.usageRows.enumerated()), id: \.offset) { _, row in
                             HStack(spacing: 5 * s) {
-                                Text(t.window(row.title)).frame(width: 70 * s, alignment: .leading).lineLimit(1)
+                                Text(t.window(row.title)).lineLimit(1).minimumScaleFactor(0.8).frame(width: 76 * s, alignment: .leading)
                                 GeometryReader { g in
                                     ZStack(alignment: .leading) {
                                         Capsule().fill(Color.primary.opacity(0.10))
                                         Capsule().fill(row.percentLeft < 15 ? Color.red : providerColor(account.provider)).frame(width: max(0, g.size.width * row.percentLeft / 100))
                                     }
                                 }.frame(height: 4 * s)
-                                Text("\(Int(row.percentLeft))%").monospacedDigit().frame(width: 30 * s, alignment: .trailing)
-                                Text(t.until(row.window.resetsAt, from: entry.date)).lineLimit(1).foregroundStyle(.secondary).frame(width: 64 * s, alignment: .trailing)
+                                Text("\(Int(row.percentLeft))%").monospacedDigit().lineLimit(1).frame(width: 36 * s, alignment: .trailing)
+                                Text(t.until(row.window.resetsAt, from: entry.date)).lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(.secondary).frame(width: 76 * s, alignment: .trailing)
                             }.font(.system(size: 11 * s))
                         }
                     } else { Text(t("T3 尚無額度資料", "No quota from T3 yet")).font(.system(size: 9 * s)).foregroundStyle(.secondary) }
@@ -306,6 +307,8 @@ struct SingleTile: View {
                     if large, let raw = usage.usageRows.first?.window.resetsAt, let reset = ISO8601DateFormatter().date(from: raw) {
                         HStack { Text(t("下次重置", "Next reset")); Text(reset, format: .dateTime.month().day().hour().minute()) }.font(.system(size: 12 * s)).foregroundStyle(.secondary)
                     }
+                } else if account.staleReason == "verifyAccount" {
+                    Text(t.stale(account.staleReason)).font(.system(size: 12 * s)).foregroundStyle(.orange)
                 } else { Text(t("T3 尚無此帳號的額度資料", "No quota from T3 for this account yet")).font(.system(size: 11 * s)).foregroundStyle(.secondary) }
             } else {
                 Text(t("等待 T3 帳號資料", "Waiting for T3 accounts")).font(.system(size: 15 * s, weight: .semibold))
@@ -451,6 +454,7 @@ struct ComputAIWidgets: WidgetBundle {
         FixedAccountWidget(index: 3, name: "Codex 1 · 第一個帳號")
         FixedAccountWidget(index: 4, name: "Codex 2 · 第二個帳號")
         FixedAccountWidget(index: 5, name: "Antigravity · Gemini")
+        FixedAccountWidget(index: 6, name: "Antigravity · Gemini 2")
         T3QuotaWidget()
     }
 }
