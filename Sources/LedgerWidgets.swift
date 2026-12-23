@@ -4,6 +4,11 @@ import WidgetKit
 // Widgets drawn from the running ComputAI dashboard (computai --web): machines, spend per device and
 // the last 14 days. Limit Pace (用量步調) is projected from the T3 quotas of every account.
 
+/// Opens the app on ComputAI's own help when that is what a widget is missing.
+func setupLink(_ entry: Entry, needsDashboard: Bool = true) -> URL? {
+    let checked = needsDashboard ? entry.ledger?.updatedAt : entry.spend?.updatedAt
+    return isStale(checked, at: entry.date) ? URL(string: "t3quota://computai") : nil
+}
 /// Two different situations: ComputAI's command line already works and only the dashboard is missing, or there is no ComputAI yet.
 struct NoLedger: View {
     let entry: Entry
@@ -12,9 +17,9 @@ struct NoLedger: View {
     var body: some View {
         let t = entry.t
         if entry.spend != nil {
-            Notice(title: t("儀表板未啟動", "Dashboard not running"), detail: small ? t("在終端機執行：", "Run in Terminal:") : t("這項資料來自 ComputAI 儀表板。在終端機執行：", "This comes from the ComputAI dashboard. Run in Terminal:"), command: "computai --web", k: k)
+            Notice(title: t("儀表板未啟動", "Dashboard not running"), detail: t("在終端機執行：", "Run in Terminal:"), command: "computai --web", action: t("點一下複製指令", "Click to copy it"), k: k)
         } else {
-            Notice(title: t("需要 ComputAI", "Needs ComputAI"), detail: small ? t("選用工具。安裝後執行：", "Optional. Install it, then run:") : t("選用工具，見 github.com/Sean-Hawks/computai。安裝後執行：", "Optional, from github.com/Sean-Hawks/computai. Once installed, run:"), command: "computai --web", k: k)
+            Notice(title: t("需要 ComputAI", "Needs ComputAI"), detail: small ? t("統計花費的選用工具。", "Optional tool that tracks spend.") : t("統計花費與機器狀態的選用工具。", "An optional tool that tracks spend and machines."), action: t("點一下開始設定", "Click to set up"), k: k)
         }
     }
 }
@@ -23,7 +28,7 @@ struct MachinesTile: View {
     let entry: Entry
     @Environment(\.widgetFamily) var family
     var body: some View {
-        Fitted { s in layout(s) }.containerBackground(.background, for: .widget)
+        Fitted { s in layout(s) }.containerBackground(.background, for: .widget).widgetURL(setupLink(entry))
     }
     func layout(_ s: CGFloat) -> some View {
         let t = entry.t
@@ -41,7 +46,7 @@ struct MachinesTile: View {
                      more == 0 ? nil : t("另 \(more) 台在線", "\(more) more online")].compactMap { $0 }
         let count = t("\(online)/\(all.count) 在線", "\(online) of \(all.count) online")
         return VStack(alignment: .leading, spacing: (large ? 10 : 5) * s) {
-            WidgetHeader(title: t("機器", "Machines"), sources: ["ComputAI"], figure: all.isEmpty ? "" : count, alerts: reasons(sorted.prefix(hot), t),
+            WidgetHeader(title: t("機器", "Machines"), sources: ["ComputAI"], figure: all.isEmpty || old ? "" : count, alerts: reasons(sorted.prefix(hot), t),
                          updatedAt: entry.ledger?.updatedAt, date: entry.date, t: t, s: s)
             if entry.ledger == nil { NoLedger(entry: entry, k: large ? 1.25 : 1) }
             else if all.isEmpty { Notice(title: t("沒有機器", "No machines"), detail: t("在 ComputAI 的 [machines] 設定加入機器。", "Add machines to ComputAI's [machines] settings.")) }
@@ -78,7 +83,7 @@ struct MachinesTile: View {
     private func reasons(_ hot: ArraySlice<Ledger.Machine>, _ t: Words) -> [String] {
         guard let first = hot.first else { return [] }
         let why = first.cpu >= 80 ? "CPU \(first.cpu)%" : t("記憶體 \(first.memory ?? 0)%", "memory \(first.memory ?? 0)%")
-        return ["\(first.name) \(why)" + (hot.count > 1 ? t(" 等 \(hot.count) 台", " +\(hot.count - 1) more") : ""), t("\(hot.count) 台需注意", "\(hot.count) need\(hot.count == 1 ? "s" : "") attention")]
+        return [(hot.count > 1 ? t("\(hot.count) 台負載高：", "\(hot.count) busy: ") : "") + "\(first.name) \(why)", t("\(hot.count) 台需注意", "\(hot.count) need\(hot.count == 1 ? "s" : "") attention")]
     }
     private func isHot(_ machine: Ledger.Machine) -> Bool { machine.online && (machine.cpu >= 80 || (machine.memory ?? 0) >= 90) }
     @ViewBuilder private func load(_ value: Int?, hot: Int, _ old: Bool) -> some View {
@@ -90,13 +95,13 @@ struct MachinesTile: View {
 struct DeviceSpendTile: View {
     let entry: Entry
     var body: some View {
-        Fitted { s in layout(s) }.containerBackground(.background, for: .widget)
+        Fitted { s in layout(s) }.containerBackground(.background, for: .widget).widgetURL(setupLink(entry))
     }
     func layout(_ s: CGFloat) -> some View {
         let t = entry.t
         return VStack(alignment: .leading, spacing: 6 * s) {
             WidgetHeader(title: t("各機器花費", "Spend by Machine"), sources: entry.ledger == nil ? [] : [t("以 API 價格換算", "at API prices"), "API"],
-                         figure: entry.ledger.map { t("本月 \(dollars($0.monthUSD))", "Month \(dollars($0.monthUSD))") } ?? "", alerts: [unpricedNote(entry)].compactMap { $0 },
+                         figure: entry.ledger.map { t("本月 \(dollars($0.monthUSD))", "Month \(dollars($0.monthUSD))") } ?? "", alerts: unpricedNotes(entry),
                          updatedAt: entry.ledger?.updatedAt, date: entry.date, t: t, s: s)
             if let ledger = entry.ledger {
                 let used = ledger.devices.filter { $0.usd >= 0.5 }
@@ -134,9 +139,9 @@ struct DeviceSpendTile: View {
 }
 
 /// Said next to every total that leaves some usage out.
-func unpricedNote(_ entry: Entry) -> String? {
-    guard let count = entry.ledger?.unpricedModels, count > 0 else { return nil }
-    return entry.t("\(count) 個模型未計價", "\(count) unpriced")
+func unpricedNotes(_ entry: Entry) -> [String] {
+    guard let count = entry.ledger?.unpricedModels, count > 0 else { return [] }
+    return [entry.t("\(count) 個模型未計價", "\(count) model\(count == 1 ? "" : "s") unpriced"), entry.t("\(count) 個未計價", "\(count) unpriced")]
 }
 
 struct TrendTile: View {
@@ -157,7 +162,7 @@ struct TrendTile: View {
         VStack(alignment: .leading, spacing: 5) {
             WidgetHeader(title: title, sources: small || entry.ledger == nil ? [] : tokens ? [t("含快取", "incl. cached")] : [t("以 API 價格換算", "at API prices"), "API"],
                          figure: small || peak == 0 ? "" : t("共 \(value(days.map(\.total).reduce(0, +)))", "Total \(value(days.map(\.total).reduce(0, +)))"),
-                         alerts: tokens ? [] : [unpricedNote(entry)].compactMap { $0 }, updatedAt: small ? nil : entry.ledger?.updatedAt, date: entry.date, t: t)
+                         alerts: tokens ? [] : unpricedNotes(entry), updatedAt: small ? nil : entry.ledger?.updatedAt, date: entry.date, t: t)
             if entry.ledger == nil {
                 NoLedger(entry: entry, small: small)
             } else if days.isEmpty {
@@ -166,7 +171,7 @@ struct TrendTile: View {
                 Notice(title: t("最近 14 天沒有用量", "No usage in 14 days"), detail: t("有新用量時會自動出現。", "New usage shows up here on its own."))
             } else {
                 bars(peak: peak, old: old)
-                let now = Text(t("今日 \(value(today))", "Today \(value(today))")).fontWeight(.semibold).foregroundStyle(old ? Ink.secondary : .primary)
+                let now = Text(small ? t("今日 \(value(today))", "Today \(value(today))") : t("今日至今 \(value(today))", "Today so far \(value(today))")).fontWeight(.semibold).foregroundStyle(old ? Ink.secondary : .primary)
                 if small {
                     legend
                     Footer(updatedAt: entry.ledger?.updatedAt, source: "ComputAI", date: entry.date, t: t, brief: true, showsAge: true) { _ in now }
@@ -175,7 +180,7 @@ struct TrendTile: View {
                     Footer(updatedAt: entry.ledger?.updatedAt, source: "ComputAI", date: entry.date, t: t) { _ in legend }
                 }
             }
-        }.containerBackground(.background, for: .widget)
+        }.containerBackground(.background, for: .widget).widgetURL(setupLink(entry))
     }
 
     private func parts(_ day: Ledger.Day) -> [(Ink, Double)] {
@@ -203,8 +208,8 @@ struct TrendTile: View {
                         .accessibilityElement().accessibilityLabel("\(day.day) \(value(day.total))")
                     }
                 }
-                Text(value(peak)).font(.system(size: 10, weight: .medium)).foregroundStyle(Ink.secondary).fixedSize()
-                    .frame(width: 60).offset(x: min(g.size.width - 60 + (small ? 14 : 12), max(-14, step * (CGFloat(highest) + 0.5) - 30)))
+                Text(small ? value(peak) : "\(days[highest].day) \(value(peak))").font(.system(size: 10, weight: .medium)).foregroundStyle(Ink.secondary).fixedSize()
+                    .frame(width: 76).offset(x: min(g.size.width - 76 + (small ? 22 : 6), max(-14, step * (CGFloat(highest) + 0.5) - 38)))
             }
             .overlay(alignment: .bottom) { Rectangle().fill(Color.primary.opacity(0.2)).frame(height: 1).offset(y: 1) }
         }
@@ -243,16 +248,18 @@ struct PaceStatus: View {
     var compact = false
     /// One unit only.
     var single = false
+    /// Both times in the fewest words.
+    var terse = false
     var body: some View {
-        let resets = t.span(window.resetsIn)
-        let level = Status.Level(out: window.runsOutIn)
+        let back = t.span(window.resetsIn)
+        let level = Status.Level(window)
         if window.runsOutIn == 0 {
-            Status(text: short ? t("\(t.shortSpan(window.resetsIn))後恢復", "Back in \(t.shortSpan(window.resetsIn))") : t("已用完 · \(resets)後恢復", "Used up · back in \(resets)"), level: level)
+            Status(text: short ? t("\(single ? t.age(window.resetsIn) : back)後恢復", "Back in \(back)") : t("已用完 · \(back)後恢復", "Used up · back in \(back)"), level: level)
         } else if let out = window.runsOutIn {
-            Status(text: short ? t("\(single ? t.age(out) : t.shortSpan(out))後用完", "Out in \(t.shortSpan(out))")
-                               : t("\(compact ? t.shortSpan(out) : t.span(out))後用完 · \(resets)後重置", "Out in \(compact ? t.shortSpan(out) : t.span(out)) · resets in \(resets)"), level: level)
+            let time = compact || single ? t.age(out) : t.span(out)
+            Status(text: terse ? t("\(t.span(out))用完 · \(back)恢復", "Out \(t.span(out)) · back \(back)") : short ? t("\(time)後用完", "Out in \(t.span(out))") : t("\(time)後用完 · \(back)後恢復", "Out in \(t.span(out)) · back in \(back)"), level: level)
         } else {
-            Status(text: short ? t("夠用", "On track") : t("\(resets)後重置", "Resets in \(resets)"))
+            Status(text: short ? t("夠用", "On track") : t("\(back)後重置", "Resets in \(back)"))
         }
     }
 }
@@ -267,14 +274,14 @@ struct PaceTile: View {
         let t = entry.t
         let large = family == .systemLarge
         return VStack(alignment: .leading, spacing: 0) {
-            WidgetHeader(overview: t("用量步調", "Limit Pace"), entry, s: s)
+            WidgetHeader(overview: t("用量步調", "Limit Pace"), unit: t("剩餘 %", "% left"), entry, s: s)
             if entry.accounts.isEmpty { NoAccounts(t: t, k: large ? 1.25 : 1) } else {
                 if large {
                     Spacer(minLength: 5 * s)
-                    AccountList(entry: entry, showsReset: false, s: s)
+                    urgentList(s)
                     Spacer(minLength: 10 * s)
                 } else {
-                    ForEach(entry.accounts) { account in
+                    ForEach(sorted) { account in
                         Spacer(minLength: 3 * s)
                         line(account, s)
                     }
@@ -282,6 +289,50 @@ struct PaceTile: View {
                 }
                 Footer(updatedAt: entry.newestCheck, source: "T3 Code", date: entry.date, t: t, s: s) { _ in
                     if !entry.allOld { MarkLegend(t: t, s: s, more: !large && entry.accounts.contains { more($0) > 0 }) }
+                }
+            }
+        }
+    }
+    /// Most urgent first: used up or running out, then waiting for the person, then the rest in their usual order.
+    private var sorted: [Account] {
+        func rank(_ account: Account) -> Double {
+            if account.needsPerson(at: entry.date) { return 1e9 }
+            if account.needsUpdate(at: entry.date) { return 2e9 }
+            return entry.pace(account)?.windows.compactMap(\.runsOutIn).min() ?? 3e9
+        }
+        return entry.accounts.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+    }
+    /// The large widget: windows that run out get a bar and both times; the ones that last share one line.
+    private func urgentList(_ s: CGFloat) -> some View {
+        let t = entry.t
+        return ForEach(sorted) { account in
+            if account.id != sorted.first?.id { Spacer(minLength: 5 * s); Divider(); Spacer(minLength: 5 * s) }
+            let old = account.needsUpdate(at: entry.date)
+            let late = old ? [] : (entry.pace(account)?.windows ?? []).filter { $0.runsOutIn != nil }
+            let rest = (account.usage?.usageRows ?? []).filter { quota in !late.contains { $0.title == quota.title } }
+            VStack(alignment: .leading, spacing: 3 * s) {
+                HStack(alignment: .firstTextBaseline, spacing: 6 * s) {
+                    AccountName(account: account, name: account.label.components(separatedBy: "@")[0], s: s).font(.system(size: 13 * s))
+                    Text(account.plan.map { t.plan($0) } ?? providerName(account.provider)).foregroundStyle(Ink.secondary).lineLimit(1)
+                    Spacer(minLength: 4)
+                    if old && !entry.allOld { attention(account, at: entry.date, t: t).layoutPriority(1) }
+                    else if late.isEmpty && !old { Status(text: t("夠用", "On track"), level: .good).layoutPriority(1) }
+                }.font(.system(size: 11 * s))
+                ForEach(Array(late.enumerated()), id: \.offset) { _, window in
+                    let level = Status.Level(window)
+                    HStack(spacing: 6 * s) {
+                        Text(t.shortWindow(window.title)).lineLimit(1).frame(width: (t.english ? 41 : 34) * s, alignment: .leading)
+                        QuotaBar(left: window.percentLeft, ink: Ink(provider: account.provider), timeLeft: 100 - window.elapsedPercent, level: level).frame(height: 6 * s)
+                        Text(percent(window.percentLeft)).fontWeight(.semibold).monospacedDigit().foregroundStyle(level.number).lineLimit(1).frame(width: 30 * s, alignment: .trailing)
+                        PaceStatus(window: window, t: t, terse: true).frame(width: (t.english ? 158 : 194) * s, alignment: .trailing)
+                    }.font(.system(size: 11 * s)).accessibilityElement(children: .combine)
+                }
+                if account.needsPerson(at: entry.date) && !(entry.allOld && account.staleReason == nil) {
+                    Text(account.staleReason == nil && account.usage != nil ? t("請確認 T3 Code 執行中，且已登入", "Check that T3 Code is running and signed in") : t.task(account.staleReason)).font(.system(size: 11 * s)).lineLimit(1)
+                }
+                if !rest.isEmpty && !account.expired(at: entry.date) {
+                    Text(rest.map { "\(t.shortWindow($0.title)) \(isDue($0, at: entry.date) ? t("等待新資料", "waiting") : percent($0.percentLeft))" }.joined(separator: " · "))
+                        .font(.system(size: 11 * s)).foregroundStyle(old ? Ink.secondary : .primary).monospacedDigit().lineLimit(1)
                 }
             }
         }
@@ -298,7 +349,7 @@ struct PaceTile: View {
         return HStack(spacing: 6 * s) {
             AccountName(account: account, name: shortName(account, in: entry.accounts), s: s).frame(width: 78 * s, alignment: .leading)
             if let window {
-                let level = Status.Level(out: old ? nil : window.runsOutIn)
+                let level = Status.Level(old ? nil : window)
                 HStack(spacing: 4 * s) {
                     Text(t.shortWindow(window.title)).foregroundStyle(Ink.secondary)
                     if more > 0 { Text("+\(more)").fontWeight(.medium).foregroundStyle(Ink.warn).accessibilityLabel(t("另有 \(more) 個額度也會提早用完", "\(more) more run out early")) }
@@ -306,10 +357,10 @@ struct PaceTile: View {
                 QuotaBar(left: window.percentLeft, ink: Ink(provider: account.provider), timeLeft: old ? nil : 100 - window.elapsedPercent, old: old, level: level).frame(height: 6 * s)
                 Text(percent(window.percentLeft)).fontWeight(.semibold).monospacedDigit().lineLimit(1).foregroundStyle(old ? Ink.secondary : level.number).frame(width: 34 * s, alignment: .trailing)
                 Group {
-                    if old && !entry.allOld { Status(text: attention(account, at: entry.date, t: t), level: .warn) }
-                    else if old { Status(text: t("\(t.age(window.resetsIn))後重置", "Resets \(t.age(window.resetsIn))")) }
+                    if old && !entry.allOld { attention(account, at: entry.date, t: t) }
+                    else if old { Status(text: t("\(t.age(window.resetsIn))後重置", "Resets \(t.span(window.resetsIn))")) }
                     else { PaceStatus(window: window, t: t, short: true, single: !t.english) }
-                }.frame(width: (t.english ? 82 : 92) * s, alignment: .trailing)
+                }.frame(width: (t.english ? 86 : 92) * s, alignment: .trailing)
             } else {
                 Status(text: old ? t.task(account.staleReason) : t("已過重置時間 · 等待新資料", "Reset time passed · waiting for data"), level: old ? .warn : .plain)
                 Spacer(minLength: 0)

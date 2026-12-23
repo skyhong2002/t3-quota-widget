@@ -7,7 +7,7 @@
 
 Native macOS desktop widgets for the Claude, Codex and Antigravity accounts you use in [T3 Code](https://t3.codes). Each widget shows how much quota is left and whether it will last until the next reset. If you also run [ComputAI](https://github.com/Sean-Hawks/computai), the widgets add what your usage would cost at API prices and how your machines are doing.
 
-There is no menu bar item and no dashboard window. Clicking a widget says whether every account is up to date and what to do for any that isn't. A small background app reads data T3 Code already has, and WidgetKit draws it on your desktop.
+There is no menu bar item and no dashboard window. Clicking a widget says whether every account is up to date and what to do for any that isn't; clicking one that is missing ComputAI's data helps set that up. A small background app reads data T3 Code already has, and WidgetKit draws it on your desktop.
 
 ![Every widget, rendered from the widget code with synthetic accounts](docs/preview.png)
 
@@ -40,8 +40,8 @@ There is no menu bar item and no dashboard window. Clicking a widget says whethe
 
 | Widget | Sizes | Source | Shows |
 |---|---|---|---|
-| **Limit Pace** | medium, large | T3 Code | For each account, whether each window runs out before it resets at the current pace. Medium shows each account's most urgent window, with **+2** when two more also run out early. Large shows all windows. An account that can't be read stays listed with the reason. |
-| **Account Quotas** | large | T3 Code | All accounts: plan when T3 reports one, quota left, time to reset, and Codex reset credits. A symbol marks a window that is used up or runs out early. |
+| **Limit Pace** | medium, large | T3 Code | For each account, whether each window runs out before it resets at the current pace. Medium shows each account's most urgent window, with **+2** when two more also run out early. Large puts the most urgent account first, with when each window runs out and when it comes back. An account that can't be read stays listed with the reason. |
+| **Quota Left** | large | T3 Code | All accounts: plan when T3 reports one, quota left, time to reset, and Codex reset credits. A symbol marks a window that is used up or runs out early. |
 | **Claude 1–3, Codex 1–2** | medium, large | T3 Code or a usage hub | One account per widget, in larger type, with pace. Large adds the clock time of each reset. |
 | **Antigravity · Gemini** | medium, large | T3 Code | Gemini 5-hour and weekly quotas for one pinned Google account (see [Configuration](#configuration)). |
 | **AI Spend** | small, medium | ComputAI | Total and per-provider costs at API list prices. Small shows today and this month. Medium adds yesterday. |
@@ -53,7 +53,7 @@ There is no menu bar item and no dashboard window. Clicking a widget says whethe
 <table>
   <tr>
     <td width="50%"><img src="docs/previews/limit-pace-large.png" alt="Limit Pace, large"><br><b>Limit Pace</b>: the mark is the share of the window still to come. A bar shorter than its mark is using quota faster than time is passing.</td>
-    <td width="50%"><img src="docs/previews/account-quotas-large.png" alt="Account Quotas, large"><br><b>Account Quotas</b>: every account in one place, with ComputAI's spend along the bottom.</td>
+    <td width="50%"><img src="docs/previews/account-quotas-large.png" alt="Quota Left, large"><br><b>Quota Left</b>: every account in one place, with ComputAI's spend along the bottom.</td>
   </tr>
   <tr>
     <td><img src="docs/previews/account-claude-medium.png" alt="Single account, medium"><br><b>Single account</b>: one account in larger type. Use one widget per account.</td>
@@ -71,7 +71,7 @@ There is no menu bar item and no dashboard window. Clicking a widget says whethe
 
 ### How Limit Pace projects
 
-Red means a window is used up or runs out within the hour, and amber means it runs out later but still before its reset. A window whose reset has passed stays listed as **Waiting** until a new reading arrives.
+The large widget lists the most urgent account first. Red means a window is used up, runs out within the hour, or runs out within six hours and then stays out for six more. Amber means it runs out later but still before its reset. A window whose reset has passed stays listed as **waiting** until a new reading arrives.
 
 Each window is treated as a straight line from its start. At the average rate so far, would it reach 0% before it resets? Projections start once 5% of a window has passed. Bursty use makes them rough, so read them as a warning, not a forecast.
 

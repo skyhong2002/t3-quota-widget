@@ -12,7 +12,7 @@ run('swiftc', '-target', 'arm64-apple-macos14.0', '-parse-as-library', '-applica
 run('swiftc', str(root/'Sources/Host.swift'), '-o', str(app/'Contents/MacOS/T3Host'), '-framework', 'WidgetKit', '-framework', 'AppKit')
 shutil.copy2(root/'scripts/reader.py', app/'Contents/Resources/reader.py')
 base = dict(CFBundleDevelopmentRegion='en', CFBundleVersion='19', CFBundleShortVersionString='1.11.2', LSMinimumSystemVersion='14.0', CFBundleSupportedPlatforms=['MacOSX'], DTPlatformName='macosx', DTSDKName='macosx27.0')
-(app/'Contents/Info.plist').write_bytes(plistlib.dumps(dict(base, CFBundlePackageType='APPL', CFBundleIdentifier='tw.skyhong.t3usage', CFBundleExecutable='T3Host', CFBundleName='T3 帳號額度 Widget', CFBundleDisplayName='T3 帳號額度 Widget', LSHasLocalizedDisplayName=True, LSUIElement=True)))
+(app/'Contents/Info.plist').write_bytes(plistlib.dumps(dict(base, CFBundlePackageType='APPL', CFBundleIdentifier='tw.skyhong.t3usage', CFBundleExecutable='T3Host', CFBundleName='T3 帳號額度 Widget', CFBundleDisplayName='T3 帳號額度 Widget', LSHasLocalizedDisplayName=True, CFBundleURLTypes=[{'CFBundleURLName': 'tw.skyhong.t3usage', 'CFBundleURLSchemes': ['t3quota']}], LSUIElement=True)))
 (ext/'Contents/Info.plist').write_bytes(plistlib.dumps(dict(base, CFBundlePackageType='XPC!', CFBundleIdentifier='tw.skyhong.t3usage.widget', CFBundleExecutable='T3Widget', CFBundleName='T3 帳號額度', CFBundleDisplayName='T3 帳號額度', NSExtension={'NSExtensionPointIdentifier':'com.apple.widgetkit-extension'})))
 # Finder, Spotlight and the widget gallery show the name in the Mac's language.
 for bundle, zh, en in ((app, 'T3 帳號額度 Widget', 'T3 Quota Widget'), (ext, 'T3 帳號額度', 'T3 Quota')):

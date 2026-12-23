@@ -8,7 +8,7 @@ func statusMessage(accounts: [[String: Any]]?, hasWidgets: Bool, english: Bool, 
     func t(_ zh: String, _ en: String) -> String { english ? en : zh }
     let add = hasWidgets ? [] : [t("加入小工具：在桌面按右鍵 → 編輯小工具 → 搜尋 T3。", "To add widgets: right-click the desktop → Edit Widgets → search for T3.")]
     guard let accounts, !accounts.isEmpty else {
-        return (t("還沒有帳號資料", "No accounts yet"), ([t("請開啟 T3 Code 並登入帳號，約 30 秒後會自動同步。", "Open T3 Code and sign in. Accounts sync on their own within about 30 seconds.")] + add).joined(separator: "\n\n"), true)
+        return (t("還沒有帳號資料", "No accounts yet"), ([t("請開啟 T3 Code 並登入帳號，約 30 秒後會自動出現。", "Open T3 Code and sign in. Accounts appear on their own within about 30 seconds.")] + add).joined(separator: "\n\n"), true)
     }
     var action: [String] = [], waiting: [String] = []
     for account in accounts {
@@ -27,10 +27,18 @@ func statusMessage(accounts: [[String: Any]]?, hasWidgets: Bool, english: Bool, 
     }
     if !action.isEmpty, !waiting.isEmpty { waiting.insert(t("不需處理：", "Nothing to do for:"), at: 0) }
     let lists = [action, waiting].filter { !$0.isEmpty }.map { $0.joined(separator: "\n") }
-    if !action.isEmpty { return (t("\(action.count) 個帳號需要處理", action.count == 1 ? "1 account needs you" : "\(action.count) accounts need you"), (lists + add).joined(separator: "\n\n"), true) }
+    if !action.isEmpty { return (t("\(action.count) 個帳號需要處理", action.count == 1 ? "1 account needs action" : "\(action.count) accounts need action"), (lists + add).joined(separator: "\n\n"), true) }
     if !waiting.isEmpty { return (t("\(waiting.count) 個帳號還在等待更新", waiting.count == 1 ? "1 account is waiting for an update" : "\(waiting.count) accounts are waiting for an update"), (lists + add).joined(separator: "\n\n"), false) }
     return (t("所有帳號都是最新資料", "Every account is up to date"), ([t("每 30 秒自動同步。", "Syncs on its own every 30 seconds.")] + add).joined(separator: "\n\n"), false)
 }
+/// What a click on a widget that is missing ComputAI's data says: install it, or start its dashboard.
+func setupMessage(installed: Bool, english: Bool) -> (title: String, text: String, action: String) {
+    func t(_ zh: String, _ en: String) -> String { english ? en : zh }
+    return installed
+        ? (t("啟動 ComputAI 儀表板", "Start the ComputAI dashboard"), t("在終端機執行以下指令，小工具約 30 秒後會更新：", "Run this in Terminal. The widgets update within about 30 seconds:") + "\n\n" + dashboardCommand, t("複製指令", "Copy Command"))
+        : (t("安裝 ComputAI", "Get ComputAI"), t("花費與機器小工具的資料來自 ComputAI，這是另外安裝的選用工具。安裝後在終端機執行：", "The spend and machine widgets get their data from ComputAI, a separate optional tool. Once it is installed, run this in Terminal:") + "\n\n" + dashboardCommand, t("開啟下載頁", "Open Download Page"))
+}
+let dashboardCommand = "computai --web"
 final class Delegate: NSObject, NSApplicationDelegate {
     var timer: Timer?
     var previous: Data?
@@ -113,6 +121,23 @@ final class Delegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { self.showStatus(hasWidgets: placed) }
         }
         return true
+    }
+    /// t3quota://computai, from a widget that ComputAI should be feeding.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard urls.contains(where: { $0.host == "computai" }) else { return }
+        let installed = FileManager.default.isExecutableFile(atPath: NSHomeDirectory() + "/.local/bin/computai")
+        let message = setupMessage(installed: installed, english: english)
+        let alert = NSAlert()
+        alert.messageText = message.title
+        alert.informativeText = message.text
+        alert.addButton(withTitle: message.action)
+        alert.addButton(withTitle: english ? "Cancel" : "取消")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        if installed {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(dashboardCommand, forType: .string)
+        } else { NSWorkspace.shared.open(URL(string: "https://github.com/Sean-Hawks/computai")!) }
     }
     private func showStatus(hasWidgets: Bool) {
         let message = statusMessage(accounts: accounts, hasWidgets: hasWidgets, english: english, now: Date())

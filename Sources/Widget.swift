@@ -43,10 +43,11 @@ struct Snapshot: Codable { var accounts: [Account]; var pace: [AccountPace]?; va
 struct Words {
     let english: Bool
     func callAsFunction(_ zh: String, _ en: String) -> String { english ? en : zh }
+    /// A duration in at most two units; past ten hours, minutes no longer matter.
     func span(_ seconds: Double) -> String {
         let minutes = max(0, Int(seconds / 60))
         let units = minutes >= 1440 ? [(minutes / 1440, "天", "d"), (minutes % 1440 / 60, "小時", "h")]
-                                    : [(minutes / 60, "小時", "h"), (minutes % 60, "分", "m")]
+                                    : [(minutes / 60, "小時", "h"), (minutes < 600 ? minutes % 60 : 0, "分", "m")]
         let shown = units.filter { $0.0 > 0 }.map { english ? "\($0.0)\($0.2)" : "\($0.0) \($0.1)" }
         return shown.isEmpty ? self("0 分", "0m") : shown.joined(separator: " ")
     }
@@ -64,8 +65,6 @@ struct Words {
         if minutes >= 60 { return english ? "\(minutes / 60)h" : "\(minutes / 60) 小時" }
         return english ? "\(minutes)m" : "\(minutes) 分"
     }
-    /// span() for a narrow column: minutes stop mattering past three hours, and past one in Chinese, which is wider.
-    func shortSpan(_ seconds: Double) -> String { seconds < 86400 && seconds >= (english ? 10800 : 3600) ? age(seconds) : span(seconds) }
     /// The window name for a narrow column: 5-hour, Weekly, Fable.
     func shortWindow(_ title: String) -> String {
         let parts = title.components(separatedBy: " · ")
@@ -90,7 +89,7 @@ struct Words {
         switch reason {
         case "signedOut": self("在 T3 Code 重新登入此帳號，額度就會恢復更新。", "Sign in to this account again in T3 Code and its quota will come back.")
         case "usageAccess": self("T3 Code → Settings → Providers → 此帳號 → 開\u{2060}啟 Usage access。", "T3 Code → Settings → Providers → this account → turn on Usage access.")
-        case "rateLimited": self("供應商暫時拒絕查詢，稍後會自動重試。", "The provider refused the last check. It retries on its own.")
+        case "rateLimited": self("上次查詢被供應商拒絕，會自動重試，不需處理。", "The provider refused the last check. It retries on its own, nothing to do.")
         default: self("請確認 T3 Code 正在執行，且已登入此帳號。", "Check that T3 Code is running and signed in to this account.")
         }
     }
@@ -137,7 +136,8 @@ let amounts = Locale(identifier: "en_US")
 func dollars(_ value: Double, cents: Bool = false) -> String { "$" + value.formatted(.number.precision(.fractionLength(cents ? 2 : 0)).locale(amounts)) }
 /// Every color the widgets use. Provider hues are stepped separately for light and dark so they stay apart
 /// for color-blind readers; warnings use their own hues and always come with a symbol and words. Desktop
-/// widgets lose their color while another app is in front, so there each provider gets its own brightness.
+/// widgets lose their color while another app is in front, so there neighbours in a
+/// stacked bar get brightnesses far apart.
 enum Ink: ShapeStyle {
     case claude, codex, gemini, other, warn, bad, good, primary, secondary, old, accent
     init(provider: String) {
@@ -152,9 +152,9 @@ enum Ink: ShapeStyle {
         let dark = environment.colorScheme == .dark
         if environment.widgetRenderingMode != .fullColor {
             switch self {
-            case .codex: return .primary.opacity(0.5)
-            case .gemini: return .primary.opacity(0.24)
-            case .other: return .primary.opacity(0.12)
+            case .codex: return .primary.opacity(0.35)
+            case .gemini: return .primary.opacity(0.75)
+            case .other: return .primary.opacity(0.18)
             case .secondary: return .primary.opacity(0.7)
             case .old: return .primary.opacity(0.5)
             default: return .primary
@@ -218,18 +218,18 @@ struct Summary {
             return
         }
         let live = entry.accounts.filter { !$0.needsUpdate(at: entry.date) }.compactMap { account in
-            entry.pace(account)?.windows.compactMap(\.runsOutIn).min().map { (name: shortName(account, in: entry.accounts), out: $0) }
+            entry.pace(account)?.windows.filter { $0.runsOutIn != nil }.min { $0.runsOutIn! < $1.runsOutIn! }.map { (name: shortName(account, in: entry.accounts), out: $0.runsOutIn!, level: Status.Level($0)) }
         }
         let used = live.filter { $0.out == 0 }, early = live.filter { $0.out > 0 }.sorted { $0.out < $1.out }
-        let first = early.first.map { t("\($0.name) \(t.shortSpan($0.out))後用完", "\($0.name) out in \(t.shortSpan($0.out))") }
+        let first = early.first.map { t("\($0.name) \(t.span($0.out))後用完", "\($0.name) out in \(t.span($0.out))") }
         let gone = used.isEmpty ? nil : used.count == 1 ? t("\(used[0].name) 已用完", "\(used[0].name) used up") : t("\(used.count) 個已用完", "\(used.count) used up")
         let theirs = entry.accounts.filter { $0.needsPerson(at: entry.date) }.count
         let waiting = entry.accounts.filter { $0.needsUpdate(at: entry.date) }.count - theirs
-        let care = theirs > 0 ? t("\(theirs) 個需處理", "\(theirs) need\(theirs == 1 ? "s" : "") you") : waiting > 0 ? t("\(waiting) 個等待更新", "\(waiting) waiting") : nil
+        let care = theirs > 0 ? t("\(theirs) 個需處理", "\(theirs) need\(theirs == 1 ? "s" : "") action") : waiting > 0 ? t("\(waiting) 個等待更新", "\(waiting) waiting") : nil
         // When it doesn't all fit, the account that runs out next is the last thing to go.
-        let all = [[gone, first, care], [first ?? gone, care], [first ?? gone ?? care]].map { $0.compactMap { $0 }.joined(separator: " · ") }
+        let all = [[gone, first, care], [first ?? gone, care], [early.first.map(\.name) ?? gone, care], [care ?? first ?? gone]].map { $0.compactMap { $0 }.joined(separator: " · ") }
         options = entry.accounts.isEmpty ? [] : all[0].isEmpty ? [t("都夠用到重置", "All on track")] : all
-        level = entry.accounts.isEmpty ? .plain : !used.isEmpty ? .bad : early.first.map { Status.Level(out: $0.out) } ?? (care == nil ? .good : .warn)
+        level = entry.accounts.isEmpty ? .plain : !used.isEmpty ? .bad : early.first.map(\.level) ?? (care == nil ? .good : .warn)
     }
 }
 extension Entry {
@@ -241,23 +241,23 @@ extension Entry {
 }
 extension WidgetHeader {
     /// Header of the two overviews.
-    init(overview title: String, _ entry: Entry, s: CGFloat) {
+    init(overview title: String, unit: String?, _ entry: Entry, s: CGFloat) {
         let summary = Summary(entry)
-        self.init(title: title, sources: entry.accounts.isEmpty ? [] : [entry.t("剩餘 %", "% left")], alerts: summary.options, level: summary.level, date: entry.date, t: entry.t, s: s)
+        self.init(title: title, sources: entry.accounts.isEmpty ? [] : [unit].compactMap { $0 }, alerts: summary.options, level: summary.level, date: entry.date, t: entry.t, s: s)
     }
 }
 
-/// Why an account needs attention: the reason if known, otherwise how old its numbers are.
-func attention(_ account: Account, at date: Date, t: Words) -> String {
-    if account.staleReason == nil, let seconds = age(account.usage?.updatedAt, at: date) { return t("\(t.age(seconds))前", "\(t.age(seconds)) old") }
-    return account.staleReason == nil ? t("尚未讀到", "Not read yet") : t.stale(account.staleReason)
+/// Why an account isn't up to date: the reason if known, otherwise how old its numbers are.
+func attention(_ account: Account, at date: Date, t: Words) -> Status {
+    let old = age(account.usage?.updatedAt, at: date).map { t("\(t.age($0))前", "\(t.age($0)) old") }
+    return Status(text: account.staleReason == nil ? old ?? t("尚未讀到", "Not read yet") : t.stale(account.staleReason), level: account.needsPerson(at: date) ? .warn : .plain)
 }
 /// The part before the @, cut the same way everywhere. Two accounts of one provider that share it show their domain instead.
 func shortName(_ account: Account, in accounts: [Account]) -> String {
     let parts = account.label.components(separatedBy: "@")
     let twins = accounts.filter { $0.provider == account.provider && $0.label.components(separatedBy: "@")[0] == parts[0] }
     let name = twins.count > 1 && parts.count > 1 ? "@" + parts[1] : parts[0]
-    return name.count > 11 ? "\(name.prefix(5))…\(name.suffix(3))" : name
+    return name.count > 11 ? "\(name.prefix(9))…" : name
 }
 
 /// Lays the content out at full size and, if it is taller than the widget, at smaller scales until it fits.
@@ -273,7 +273,7 @@ struct Fitted<Content: View>: View {
 
 /// A warning or state in words, with a symbol so it never depends on color.
 struct Status: View {
-    /// soon is a window that runs out within the hour.
+    /// Each level has its own symbol, so it still reads when the desktop fades widgets.
     enum Level { case plain, good, warn, soon, bad }
     let text: String
     var level: Level = .plain
@@ -282,7 +282,8 @@ struct Status: View {
             switch level {
             case .plain: EmptyView()
             case .good: Image(systemName: "checkmark").imageScale(.small).foregroundStyle(Ink.good)
-            case .warn, .soon: Image(systemName: "exclamationmark.triangle.fill").imageScale(.small)
+            case .warn: Image(systemName: "exclamationmark.triangle.fill").imageScale(.small)
+            case .soon: Image(systemName: "exclamationmark.octagon.fill").imageScale(.small)
             case .bad: Image(systemName: "xmark.octagon.fill").imageScale(.small)
             }
             Text(text)
@@ -302,23 +303,21 @@ extension Status.Level {
     }
     /// A number wears the color of the warning beside it.
     var number: Ink { self == .plain || self == .good ? .primary : ink }
-    /// How urgent it is that a window runs out in this many seconds; nil when it lasts until the reset.
-    init(out: Double?) {
-        switch out {
-        case nil: self = .plain
-        case .some(0): self = .bad
-        case .some(..<3600): self = .soon
-        default: self = .warn
-        }
+    /// How urgent a window is: used up, about to stop the person (within the hour, or within six hours and
+    /// then for six hours or more), running out some time before its reset, or fine.
+    init(_ window: AccountPace.Window?) {
+        guard let window, let out = window.runsOutIn else { self = .plain; return }
+        self = out == 0 ? .bad : out < 3600 || (out < 21600 && window.resetsIn - out >= 21600) ? .soon : .warn
     }
 }
 /// A provider is told apart by shape as well as color, which faded desktop widgets don't have.
 struct ProviderMark: View {
     let provider: String
     let size: CGFloat
+    @Environment(\.widgetRenderingMode) private var mode
     var body: some View {
         Image(systemName: provider == "claude" ? "asterisk" : provider == "codex" ? "hexagon.fill" : provider == "agy" || provider == "gemini" ? "sparkle" : "circle.fill")
-            .font(.system(size: size, weight: .heavy)).foregroundStyle(Ink(provider: provider)).frame(width: size * 1.25)
+            .font(.system(size: size, weight: .heavy)).foregroundStyle(mode == .fullColor ? Ink(provider: provider) : .primary).frame(width: size * 1.25)
     }
 }
 
@@ -340,7 +339,8 @@ struct WidgetHeader: View {
     var body: some View {
         let old = age(updatedAt, at: date).flatMap { $0 > 900 ? [t("\(t.age($0))前的資料", "\(t.age($0)) old"), t("\(t.age($0))前", "\(t.age($0)) old")] : nil }
         let alerts = old ?? (alerts.isEmpty ? [""] : alerts)
-        let lines = alerts.flatMap { alert in (figure.isEmpty ? [""] : [figure, ""]).flatMap { figure in (sources + [""]).map { [alert, figure, $0] } } }
+        // The figure is the last thing to go.
+        let lines = (figure.isEmpty ? [""] : [figure, ""]).flatMap { figure in alerts.flatMap { alert in (sources + [""]).map { [alert, figure, $0] } } }
         ViewThatFits(in: .horizontal) {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 HStack(alignment: .firstTextBaseline, spacing: 6 * s) {
@@ -389,13 +389,12 @@ struct Footer<Note: View>: View {
 struct MarkLegend: View {
     let t: Words
     let s: CGFloat
-    /// Also explain the +2 after a window's name.
+    /// Explain the +2 after a window's name instead of what a short bar means, which the row already says in words.
     var more = false
     var body: some View {
         HStack(spacing: 4 * s) {
             Capsule().fill(Color.primary).frame(width: 2, height: 9 * s)
-            Text(t("條不到標記：用太快", "Bar short of mark: too fast"))
-            if more { Text(t("· +2：另有額度也會用完", "· +2: more limits run out")) }
+            Text(more ? t("＝剩餘時間 · +2＝另有額度會用完", "= time left · +2 = more limits run out") : t("＝剩餘時間，色條較短就是用太快", "= time left. Shorter bar: used too fast"))
         }.font(.system(size: 10 * s)).foregroundStyle(Ink.secondary).lineLimit(1)
     }
 }
@@ -405,6 +404,8 @@ struct Notice: View {
     let title: String
     let detail: String
     var command: String?
+    /// What clicking the widget does.
+    var action: String?
     var level: Status.Level = .plain
     /// Larger in a large widget.
     var k: CGFloat = 1
@@ -416,6 +417,7 @@ struct Notice: View {
             }.font(.system(size: 13 * k, weight: .semibold)).foregroundStyle(level == .warn ? Ink.warn : .primary)
             Text(detail).font(.system(size: 12 * k)).foregroundStyle(Ink.secondary).fixedSize(horizontal: false, vertical: true)
             if let command { Text(command).font(.system(size: 12 * k, weight: .medium, design: .monospaced)).lineLimit(1) }
+            if let action { Text(action).font(.system(size: 12 * k, weight: .medium)).foregroundStyle(Ink.accent) }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).accessibilityElement(children: .combine)
     }
 }
@@ -433,14 +435,27 @@ struct QuotaBar: View {
     var body: some View {
         let fill: Ink = old ? .old : mode != .fullColor ? .primary : level == .soon ? .bad : ink
         GeometryReader { g in
-            Rectangle().fill(Color.primary.opacity(0.14))
-                .overlay(alignment: .leading) { Rectangle().fill(fill).frame(width: g.size.width * left / 100) }
-                .clipShape(Capsule())
-            if let timeLeft {
-                Capsule().fill(Color.primary).frame(width: 2, height: g.size.height + 4)
-                    .offset(x: min(g.size.width - 2, max(0, g.size.width * timeLeft / 100 - 1)), y: -2)
-            }
+            let mark: CGFloat? = timeLeft.map { min(g.size.width - 1, max(1, g.size.width * CGFloat($0) / 100)) }
+            ZStack(alignment: .leading) {
+                Pieces(end: 1, gap: mark).fill(Color.primary.opacity(0.14))
+                Pieces(end: left / 100, gap: mark).fill(fill)
+            }.clipShape(Capsule())
+            if let mark { Capsule().fill(Color.primary).frame(width: 2, height: g.size.height + 4).offset(x: mark - 1, y: -2) }
         }.accessibilityHidden(true)
+    }
+}
+
+/// A bar from the left edge to end, with a gap around the mark so the mark shows on any fill.
+struct Pieces: Shape {
+    let end: CGFloat
+    let gap: CGFloat?
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let end = rect.width * end
+        guard let gap else { path.addRect(CGRect(x: 0, y: 0, width: end, height: rect.height)); return path }
+        path.addRect(CGRect(x: 0, y: 0, width: max(0, min(end, gap - 2.5)), height: rect.height))
+        if end > gap + 2.5 { path.addRect(CGRect(x: gap + 2.5, y: 0, width: end - gap - 2.5, height: rect.height)) }
+        return path
     }
 }
 
@@ -468,8 +483,11 @@ struct AccountBlock<Rows: View>: View {
             VStack(alignment: .leading, spacing: 2 * s) {
                 AccountName(account: account, name: shortName(account, in: entry.accounts), s: s).font(.system(size: 12 * s))
                 Group {
-                    if old && !(entry.allOld && account.staleReason == nil && account.usage != nil) { Status(text: attention(account, at: entry.date, t: entry.t), level: .warn) }
+                    if old && !(entry.allOld && account.staleReason == nil && account.usage != nil) { attention(account, at: entry.date, t: entry.t) }
                     else { Text(account.plan == nil ? providerName(account.provider) : entry.t.plan(account.plan)).foregroundStyle(Ink.secondary).lineLimit(1) }
+                    if old && account.staleReason == nil && account.usage != nil && !entry.allOld && account.needsPerson(at: entry.date) {
+                        Text(entry.t("請檢查 T3 Code", "Check T3 Code")).foregroundStyle(Ink.secondary)
+                    }
                 }.font(.system(size: 10 * s))
             }.frame(width: 86 * s, alignment: .leading)
             VStack(alignment: .leading, spacing: 3 * s) {
@@ -481,60 +499,54 @@ struct AccountBlock<Rows: View>: View {
     }
 }
 
-/// One window in a list: name, bar, what is left, and what happens next. The two overviews differ only in
-/// what they say about a window that is fine.
+/// One window in the full list: name, bar, what is left and when it resets. A symbol marks one that runs out first.
 struct QuotaRow: View {
     let account: Account
     let quota: Quota
     let entry: Entry
-    let showsReset: Bool
     let s: CGFloat
     var body: some View {
         let t = entry.t
-        let window = entry.pace(account)?.windows.first { $0.title == quota.title }
         let due = isDue(quota, at: entry.date), old = due || account.needsUpdate(at: entry.date)
-        let level = Status.Level(out: old ? nil : window?.runsOutIn)
+        let window = old ? nil : entry.pace(account)?.windows.first { $0.title == quota.title }
+        let level = Status.Level(window)
         HStack(spacing: 5 * s) {
             Text(t.shortWindow(quota.title)).lineLimit(1).frame(width: (t.english ? 41 : 34) * s, alignment: .leading)
-            QuotaBar(left: due ? 0 : quota.percentLeft, ink: Ink(provider: account.provider), timeLeft: old ? nil : window.map { 100 - $0.elapsedPercent }, old: old, level: level).frame(height: 5 * s)
-            Text(due ? "–" : percent(quota.percentLeft)).fontWeight(.semibold).monospacedDigit().lineLimit(1)
-                .foregroundStyle(old ? Ink.secondary : level.number).frame(width: 33 * s, alignment: .trailing)
+            QuotaBar(left: due ? 0 : quota.percentLeft, ink: Ink(provider: account.provider), timeLeft: window.map { 100 - $0.elapsedPercent }, old: old, level: level).frame(height: 5 * s)
             Group {
-                if due { Status(text: t("等待新資料", "Waiting")) }
-                else if let window, !old, level != .plain || !showsReset { PaceStatus(window: window, t: t, short: true) }
-                else {
-                    let reset = -(age(quota.window.resetsAt, at: entry.date) ?? 0)
-                    Status(text: reset > 0 ? t("\(t.shortSpan(reset))後重置", "Resets \(t.shortSpan(reset))") : t("無法預測", "No forecast"))
-                }
-            }.frame(width: (t.english ? 82 : 107) * s, alignment: .trailing)
+                if level == .plain { Text(due ? "–" : percent(quota.percentLeft)).foregroundStyle(old ? Ink.secondary : .primary) }
+                else { Status(text: percent(quota.percentLeft), level: level) }
+            }.fontWeight(.semibold).monospacedDigit().lineLimit(1).frame(width: 47 * s, alignment: .trailing)
+            Text(due ? t("等待新資料", "Waiting") : quota.window.resetsAt == nil ? "–" : t("\(t.until(quota.window.resetsAt, from: entry.date))後重置", "Resets \(t.until(quota.window.resetsAt, from: entry.date))"))
+                .foregroundStyle(Ink.secondary).lineLimit(1).frame(width: (t.english ? 84 : 102) * s, alignment: .trailing)
         }.foregroundStyle(old ? Ink.secondary : .primary).accessibilityElement(children: .combine)
     }
 }
-/// Accounts of a large overview, spread over the height. With only a few windows each is drawn large.
+/// Every account in its usual order, spread over the height. With only a few windows each is drawn large.
 struct AccountList: View {
     let entry: Entry
-    let showsReset: Bool
     let s: CGFloat
     var body: some View {
         ForEach(entry.accounts) { account in
             if account.id != entry.accounts.first?.id {
                 Spacer(minLength: 6 * s); Divider(); Spacer(minLength: 6 * s)
             }
-            let credits = showsReset ? creditText(account, at: entry.date, t: entry.t) : nil
+            let credits = creditText(account, at: entry.date, t: entry.t)
             if entry.roomy, let usage = account.usage {
                 HStack(alignment: .firstTextBaseline) {
                     AccountName(account: account, name: account.label, s: s * 1.15).font(.system(size: 14 * s))
                     Spacer(minLength: 4)
-                    Text([account.plan.map { entry.t.plan($0) }, credits].compactMap { $0 }.joined(separator: " · ")).font(.system(size: 11 * s)).foregroundStyle(Ink.secondary).lineLimit(1)
+                    Text(account.plan.map { entry.t.plan($0) } ?? "").font(.system(size: 11 * s)).foregroundStyle(Ink.secondary).lineLimit(1)
                 }
                 ForEach(Array(usage.usageRows.enumerated()), id: \.offset) { _, quota in
                     Spacer(minLength: 6 * s)
                     WindowCard(quota: quota, account: account, pace: entry.pace(account), date: entry.date, t: entry.t, roomy: true, k: 0.8, s: s)
                 }
+                if let credits { Text(credits).font(.system(size: 12 * s)).foregroundStyle(Ink.secondary).padding(.top, 4 * s) }
             } else {
                 AccountBlock(account: account, entry: entry, s: s) {
                     ForEach(Array((account.usage?.usageRows ?? []).enumerated()), id: \.offset) { _, quota in
-                        QuotaRow(account: account, quota: quota, entry: entry, showsReset: showsReset, s: s)
+                        QuotaRow(account: account, quota: quota, entry: entry, s: s)
                     }
                     if let credits { Text(credits).font(.system(size: 10 * s)).foregroundStyle(Ink.secondary).lineLimit(1) }
                 }
@@ -551,11 +563,12 @@ struct Tile: View {
     func layout(_ s: CGFloat) -> some View {
         let t = entry.t
         return VStack(alignment: .leading, spacing: 0) {
-            WidgetHeader(overview: t("帳號額度", "Account Quotas"), entry, s: s)
+            WidgetHeader(overview: t("剩餘額度", "Quota Left"), unit: nil, entry, s: s)
             if entry.accounts.isEmpty { NoAccounts(t: t, k: 1.25) } else {
                 Spacer(minLength: 5 * s)
-                AccountList(entry: entry, showsReset: true, s: s)
-                Spacer(minLength: 10 * s)
+                AccountList(entry: entry, s: s)
+                Spacer(minLength: 8 * s)
+                if !entry.allOld { MarkLegend(t: t, s: s).padding(.bottom, 3 * s) }
                 Footer(updatedAt: entry.newestCheck, source: "T3 Code", date: entry.date, t: t, s: s) { short in
                     if let spend = entry.spend {
                         let old = isStale(spend.updatedAt, at: entry.date)
@@ -563,7 +576,7 @@ struct Tile: View {
                         Text(short ? t("今日 \(dollars(spend.todayUSD)) · 本月 \(dollars(spend.monthUSD))", "Today \(dollars(spend.todayUSD)) · Mo \(dollars(spend.monthUSD))") : t("今日 \(dollars(spend.todayUSD)) · 本月 \(dollars(spend.monthUSD))", "Today \(dollars(spend.todayUSD)) · Month \(dollars(spend.monthUSD))"))
                             .fontWeight(.semibold).foregroundStyle(old ? Ink.secondary : .primary)
                         if old && !entry.allOld, let seconds = age(spend.updatedAt, at: entry.date) { Status(text: t("\(t.age(seconds))前", "\(t.age(seconds)) old"), level: .warn) }
-                        else if spend.unpricedModels > 0 { Status(text: t("\(spend.unpricedModels) 個未計價", "\(spend.unpricedModels) unpriced"), level: .warn) }
+                        else if spend.unpricedModels > 0 { Status(text: short ? t("\(spend.unpricedModels) 個未計價", "\(spend.unpricedModels) unpriced") : t("\(spend.unpricedModels) 個模型未計價", "\(spend.unpricedModels) models unpriced"), level: .warn) }
                     }
                 }
             }
@@ -575,8 +588,8 @@ struct NoAccounts: View {
     var k: CGFloat = 1
     var body: some View {
         Notice(title: t("還沒有帳號資料", "No accounts yet"),
-               detail: t("請開啟 T3 Code，並確認「T3 帳號額度 Widget」正在執行。第一次同步約需 30 秒。",
-                         "Open T3 Code and make sure T3 Quota Widget is running. The first sync takes about 30 seconds."), k: k)
+               detail: t("請開啟 T3 Code 並登入帳號，約 30 秒後會自動出現。",
+                         "Open T3 Code and sign in. Accounts appear on their own within about 30 seconds."), k: k)
     }
 }
 func isDue(_ row: Quota, at date: Date) -> Bool { (age(row.window.resetsAt, at: date) ?? -.infinity) > -60 }
@@ -590,7 +603,7 @@ func creditText(_ account: Account, at date: Date, t: Words) -> String? {
 struct T3QuotaWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "T3FiveAccounts", provider: Provider()) { Tile(entry: $0) }
-            .configurationDisplayName("T3 帳號額度 · Account Quotas")
+            .configurationDisplayName("T3 剩餘額度 · Quota Left")
             .description("所有帳號的剩餘額度與重置倒數。 Quota left and time to reset for every account.")
             .supportedFamilies([.systemLarge])
     }
@@ -624,9 +637,18 @@ struct SingleTile: View {
         let old = account.usage != nil && account.needsUpdate(at: entry.date), expired = account.expired(at: entry.date)
         let credits = creditText(account, at: entry.date, t: t)
         return VStack(alignment: .leading, spacing: 0) {
-            ViewThatFits(in: .horizontal) {
-                header(account, account.label, old, s)
-                header(account, account.label.components(separatedBy: "@")[0], old, s)
+            Group {
+                if large {
+                    VStack(alignment: .leading, spacing: 3 * s) {
+                        header(account, "", old, s)
+                        Text(account.label).font(.system(size: 13 * s)).foregroundStyle(Ink.secondary).lineLimit(1).truncationMode(.middle)
+                    }
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        header(account, account.label, old, s)
+                        header(account, account.label.components(separatedBy: "@")[0], old, s)
+                    }
+                }
             }.accessibilityElement(children: .combine)
             if let usage = account.usage, !expired {
                 let count = usage.usageRows.count
@@ -662,8 +684,8 @@ struct SingleTile: View {
             Group {
                 if old, let seconds = age(account.usage?.updatedAt, at: entry.date) {
                     let when = t("\(t.age(seconds))前的資料", "\(t.age(seconds)) old")
-                    if account.expired(at: entry.date) { Text(when).foregroundStyle(Ink.secondary) }
-                    else { Status(text: account.staleReason == nil ? when : "\(t.stale(account.staleReason)) · \(when)", level: .warn) }
+                    if account.expired(at: entry.date) { Text(t("上次讀到：\(t.age(seconds))前", "Last read \(t.age(seconds)) ago")).foregroundStyle(Ink.secondary) }
+                    else { Status(text: account.staleReason == nil ? when : "\(t.stale(account.staleReason)) · \(when)", level: account.needsPerson(at: entry.date) ? .warn : .plain) }
                 } else {
                     Text([account.plan.map { t.plan($0) }, account.usage?.source == "hub" ? "CLI Proxy" : nil].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(Ink.secondary)
                 }
@@ -684,7 +706,7 @@ struct WindowCard: View {
     var body: some View {
         let due = isDue(quota, at: date), old = due || account.needsUpdate(at: date)
         let window = old ? nil : pace?.windows.first { $0.title == quota.title }
-        let level = Status.Level(out: window?.runsOutIn)
+        let level = Status.Level(window)
         let resets = t.until(quota.window.resetsAt, from: date)
         let status = Group {
             if let window { PaceStatus(window: window, t: t, compact: !roomy) }
@@ -735,7 +757,7 @@ struct UsageTile: View {
     private var small: Bool { family == .systemSmall }
 
     var body: some View {
-        Fitted { scale in layout(scale) }.containerBackground(.background, for: .widget)
+        Fitted { scale in layout(scale) }.containerBackground(.background, for: .widget).widgetURL(setupLink(entry, needsDashboard: false))
     }
 
     private func layout(_ s: CGFloat) -> some View {
@@ -747,7 +769,7 @@ struct UsageTile: View {
                 Spacer(minLength: 0)
                 // Both totals keep one size: the largest at which the widest still fits.
                 if small { ViewThatFits(in: .horizontal) { table(spend, 13, s); table(spend, 12, s); table(spend, 11, s); table(spend, 10, s) } }
-                else { table(spend, 16, s) }
+                else { table(spend, 18, s) }
                 Spacer(minLength: 0)
                 Footer(updatedAt: spend.updatedAt, source: "ComputAI", date: entry.date, t: t, brief: small, s: s) { _ in note(spend, t) }
             } else {
@@ -763,7 +785,7 @@ struct UsageTile: View {
         let yesterday = !small && entry.ledger?.yesterdayUSD != nil
         return Grid(alignment: .trailing, horizontalSpacing: (small ? 6 : 8) * s, verticalSpacing: (usage.count > 3 ? 3 : 5) * s) {
             GridRow {
-                Text("").gridColumnAlignment(.leading)
+                Text("").gridColumnAlignment(.leading).frame(maxWidth: small ? .infinity : nil)
                 Text(t("今日", "Today"))
                 if yesterday { Text(t("昨日", "Yesterday")) }
                 Text(small ? t("本月", "Month") : t("本月", "This month"))
@@ -783,7 +805,7 @@ struct UsageTile: View {
                     amount(item.today.usd)
                     if yesterday { amount(item.yesterday.usd) }
                     amount(item.month.usd)
-                }.font(.system(size: min(total, small ? 11 : 12) * s))
+                }.font(.system(size: min(total, small ? 11 : 13) * s))
             }
         }.monospacedDigit().lineLimit(1).foregroundStyle(isStale(spend.updatedAt, at: entry.date) ? Ink.secondary : .primary)
     }
@@ -802,7 +824,7 @@ struct UsageTile: View {
     }
 
     private func amount(_ value: Double?) -> some View {
-        Text(value.map { small && $0 >= 10000 ? "$" + $0.formatted(.number.notation(.compactName).precision(.significantDigits(3)).locale(amounts)) : dollars($0, cents: !small) } ?? "–").fixedSize().frame(maxWidth: .infinity, alignment: .trailing)
+        Text(value.map { small && $0 >= 10000 ? "$" + $0.formatted(.number.notation(.compactName).precision(.significantDigits(3)).locale(amounts)) : dollars($0, cents: !small && (entry.spend?.monthUSD ?? 0) < 100) } ?? "–").fixedSize().frame(maxWidth: small ? nil : .infinity, alignment: .trailing)
     }
 
     private func name(_ provider: String, _ t: Words) -> String {
