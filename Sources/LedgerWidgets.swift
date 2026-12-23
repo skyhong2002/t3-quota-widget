@@ -39,7 +39,7 @@ struct MachinesTile: View {
         let hot = old ? 0 : all.filter(isHot).count
         // Machines under load first, offline ones last. Past what fits at a readable size, the rest are counted.
         let sorted = all.filter { !old && isHot($0) } + all.filter { $0.online && (old || !isHot($0)) } + all.filter { !$0.online }
-        let room = large ? 11 : 6
+        let room = large ? 12 : 6
         let shown = all.count <= room ? sorted : Array(sorted.prefix(room - 1))
         let rest = sorted.dropFirst(shown.count), off = rest.filter { !$0.online }, more = rest.count - off.count
         let notes = [off.isEmpty ? nil : t("\(off.count) 台離線：", "\(off.count) offline: ") + off.map(\.name).joined(separator: ", "),
@@ -51,7 +51,7 @@ struct MachinesTile: View {
             if entry.ledger == nil { NoLedger(entry: entry, k: large ? 1.25 : 1) }
             else if all.isEmpty { Notice(title: t("沒有機器", "No machines"), detail: t("在 ComputAI 的 [machines] 設定加入機器。", "Add machines to ComputAI's [machines] settings.")) }
             else {
-                Grid(alignment: .trailing, horizontalSpacing: (large ? 12 : 10) * s, verticalSpacing: (large ? (shown.count > 8 ? 10 : 19) : 2.5) * s) {
+                Grid(alignment: .trailing, horizontalSpacing: (large ? 12 : 10) * s, verticalSpacing: (large ? (shown.count > 8 ? 8.5 : 19) : 2.5) * s) {
                     GridRow {
                         Text("").gridColumnAlignment(.leading)
                         Text("CPU"); Text("GPU"); Text(t("記憶體", "Memory")); Text(t("功耗", "Power"))
@@ -65,7 +65,7 @@ struct MachinesTile: View {
                                 Text(machine.name).lineLimit(1).truncationMode(.middle)
                             }.frame(maxWidth: .infinity, alignment: .leading)
                             if machine.online {
-                                load(machine.cpu, hot: old ? 101 : 80, old); load(machine.gpu, hot: 101, old); load(machine.memory, hot: old ? 101 : 90, old)
+                                load(machine.cpu, hot: old ? 101 : 80, old); load(machine.gpu, hot: old ? 101 : 95, old); load(machine.memory, hot: old ? 101 : 90, old)
                                 Text(machine.watts.map { "\($0) W" } ?? "–").foregroundStyle(machine.watts == nil || old ? Ink.secondary : .primary)
                             } else {
                                 Text(""); Text(""); Text("")
@@ -82,10 +82,10 @@ struct MachinesTile: View {
     /// The first machine under load and why, then how many more.
     private func reasons(_ hot: ArraySlice<Ledger.Machine>, _ t: Words) -> [String] {
         guard let first = hot.first else { return [] }
-        let why = first.cpu >= 80 ? "CPU \(first.cpu)%" : t("記憶體 \(first.memory ?? 0)%", "memory \(first.memory ?? 0)%")
-        return [(hot.count > 1 ? t("\(hot.count) 台負載高：", "\(hot.count) busy: ") : "") + "\(first.name) \(why)", t("\(hot.count) 台需注意", "\(hot.count) need\(hot.count == 1 ? "s" : "") attention")]
+        let why = first.cpu >= 80 ? "CPU \(first.cpu)%" : (first.gpu ?? 0) >= 95 ? "GPU \(first.gpu ?? 0)%" : t("記憶體 \(first.memory ?? 0)%", "memory \(first.memory ?? 0)%")
+        return [(hot.count > 1 ? t("\(hot.count) 台需注意：", "\(hot.count) to check: ") : "") + "\(first.name) \(why)", t("\(hot.count) 台需注意", "\(hot.count) need\(hot.count == 1 ? "s" : "") attention")]
     }
-    private func isHot(_ machine: Ledger.Machine) -> Bool { machine.online && (machine.cpu >= 80 || (machine.memory ?? 0) >= 90) }
+    private func isHot(_ machine: Ledger.Machine) -> Bool { machine.online && (machine.cpu >= 80 || (machine.gpu ?? 0) >= 95 || (machine.memory ?? 0) >= 90) }
     @ViewBuilder private func load(_ value: Int?, hot: Int, _ old: Bool) -> some View {
         if let value, value >= hot { Status(text: "\(value)%", level: .warn) }
         else { Text(value.map { "\($0)%" } ?? "–").foregroundStyle(value == nil || old ? Ink.secondary : .primary) }
@@ -208,8 +208,8 @@ struct TrendTile: View {
                         .accessibilityElement().accessibilityLabel("\(day.day) \(value(day.total))")
                     }
                 }
-                Text(small ? value(peak) : "\(days[highest].day) \(value(peak))").font(.system(size: 10, weight: .medium)).foregroundStyle(Ink.secondary).fixedSize()
-                    .frame(width: 76).offset(x: min(g.size.width - 76 + (small ? 22 : 6), max(-14, step * (CGFloat(highest) + 0.5) - 38)))
+                Text(small ? entry.t("最高 \(value(peak))", "Peak \(value(peak))") : entry.t("最高 \(days[highest].day) \(value(peak))", "Peak \(days[highest].day) \(value(peak))")).font(.system(size: 10, weight: .medium)).foregroundStyle(Ink.secondary).fixedSize()
+                    .frame(width: 104).offset(x: min(g.size.width - 104 + (small ? 22 : 4), max(small ? -22 : -4, step * (CGFloat(highest) + 0.5) - 52)))
             }
             .overlay(alignment: .bottom) { Rectangle().fill(Color.primary.opacity(0.2)).frame(height: 1).offset(y: 1) }
         }
@@ -221,17 +221,17 @@ struct TrendTile: View {
     }
 
     private var legend: some View {
-        HStack(spacing: small ? 6 : 8) {
-            key("Claude", .claude)
-            key("Codex", .codex)
-            if days.contains(where: { ($0.gemini ?? 0) > 0 }) { key("Gemini", .gemini) }
-            if days.contains(where: { ($0.other ?? 0) > 0 }) { key(entry.t("其他", "Other"), .other) }
-        }.font(.system(size: 10)).foregroundStyle(Ink.secondary).lineLimit(1).minimumScaleFactor(0.8)
+        HStack(spacing: small ? 4 : 8) {
+            key("Claude", "claude")
+            key("Codex", "codex")
+            if days.contains(where: { ($0.gemini ?? 0) > 0 }) { key("Gemini", "gemini") }
+            if days.contains(where: { ($0.other ?? 0) > 0 }) { key(entry.t("其他", "Other"), "other") }
+        }.font(.system(size: small ? 9.5 : 10)).foregroundStyle(Ink.secondary).lineLimit(1).minimumScaleFactor(0.8)
     }
 
-    private func key(_ name: String, _ ink: Ink) -> some View {
-        HStack(spacing: 3) {
-            RoundedRectangle(cornerRadius: 1.5).fill(tone(ink, isStale(entry.ledger?.updatedAt, at: entry.date))).frame(width: 6, height: 6)
+    private func key(_ name: String, _ provider: String) -> some View {
+        HStack(spacing: small ? 1.5 : 3) {
+            ProviderMark(provider: provider, size: small ? 6 : 7, style: tone(Ink(provider: provider), isStale(entry.ledger?.updatedAt, at: entry.date)))
             Text(name)
         }
     }
@@ -246,18 +246,17 @@ struct PaceStatus: View {
     let t: Words
     var short = false
     var compact = false
-    /// One unit only.
-    var single = false
     /// Both times in the fewest words.
     var terse = false
     var body: some View {
-        let back = t.span(window.resetsIn)
+        // Next to the run-out time, a return more than a day away needs only its days.
+        let back = window.runsOutIn != nil && (compact || terse) && window.resetsIn >= 86400 ? t.age(window.resetsIn) : t.span(window.resetsIn)
         let level = Status.Level(window)
         if window.runsOutIn == 0 {
-            Status(text: short ? t("\(single ? t.age(window.resetsIn) : back)後恢復", "Back in \(back)") : t("已用完 · \(back)後恢復", "Used up · back in \(back)"), level: level)
+            Status(text: short ? t("\(back)後恢復", "Back in \(back)") : t("已用完 · \(back)後恢復", "Used up · back in \(back)"), level: level)
         } else if let out = window.runsOutIn {
-            let time = compact || single ? t.age(out) : t.span(out)
-            Status(text: terse ? t("\(t.span(out))用完 · \(back)恢復", "Out \(t.span(out)) · back \(back)") : short ? t("\(time)後用完", "Out in \(t.span(out))") : t("\(time)後用完 · \(back)後恢復", "Out in \(t.span(out)) · back in \(back)"), level: level)
+            let time = t.span(out)
+            Status(text: short ? t("\(time)後用完", "Out in \(t.span(out))") : t("\(time)後用完 · \(back)後恢復", "Out in \(t.span(out)) · back in \(back)"), level: level)
         } else {
             Status(text: short ? t("夠用", "On track") : t("\(back)後重置", "Resets in \(back)"))
         }
@@ -268,7 +267,7 @@ struct PaceTile: View {
     let entry: Entry
     @Environment(\.widgetFamily) var family
     var body: some View {
-        Fitted { s in layout(s) }.containerBackground(.background, for: .widget)
+        Fitted { s in layout(s) }.containerBackground(.background, for: .widget).widgetURL(entry.accounts.isEmpty ? openT3 : nil)
     }
     func layout(_ s: CGFloat) -> some View {
         let t = entry.t
@@ -278,10 +277,11 @@ struct PaceTile: View {
             if entry.accounts.isEmpty { NoAccounts(t: t, k: large ? 1.25 : 1) } else {
                 if large {
                     Spacer(minLength: 5 * s)
-                    urgentList(s)
+                    // Old numbers and a short list both have more to show than what is urgent.
+                    if entry.allOld || entry.roomy { AccountList(entry: entry, s: s) } else { urgentList(s) }
                     Spacer(minLength: 10 * s)
                 } else {
-                    ForEach(sorted) { account in
+                    ForEach(entry.sorted) { account in
                         Spacer(minLength: 3 * s)
                         line(account, s)
                     }
@@ -293,18 +293,9 @@ struct PaceTile: View {
             }
         }
     }
-    /// Most urgent first: used up or running out, then waiting for the person, then the rest in their usual order.
-    private var sorted: [Account] {
-        func rank(_ account: Account) -> Double {
-            if account.needsPerson(at: entry.date) { return 1e9 }
-            if account.needsUpdate(at: entry.date) { return 2e9 }
-            return entry.pace(account)?.windows.compactMap(\.runsOutIn).min() ?? 3e9
-        }
-        return entry.accounts.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
-    }
     /// The large widget: windows that run out get a bar and both times; the ones that last share one line.
     private func urgentList(_ s: CGFloat) -> some View {
-        let t = entry.t
+        let t = entry.t, sorted = entry.sorted
         return ForEach(sorted) { account in
             if account.id != sorted.first?.id { Spacer(minLength: 5 * s); Divider(); Spacer(minLength: 5 * s) }
             let old = account.needsUpdate(at: entry.date)
@@ -324,11 +315,11 @@ struct PaceTile: View {
                         Text(t.shortWindow(window.title)).lineLimit(1).frame(width: (t.english ? 41 : 34) * s, alignment: .leading)
                         QuotaBar(left: window.percentLeft, ink: Ink(provider: account.provider), timeLeft: 100 - window.elapsedPercent, level: level).frame(height: 6 * s)
                         Text(percent(window.percentLeft)).fontWeight(.semibold).monospacedDigit().foregroundStyle(level.number).lineLimit(1).frame(width: 30 * s, alignment: .trailing)
-                        PaceStatus(window: window, t: t, terse: true).frame(width: (t.english ? 158 : 194) * s, alignment: .trailing)
+                        PaceStatus(window: window, t: t, terse: true).frame(width: (t.english ? 168 : 192) * s, alignment: .trailing)
                     }.font(.system(size: 11 * s)).accessibilityElement(children: .combine)
                 }
                 if account.needsPerson(at: entry.date) && !(entry.allOld && account.staleReason == nil) {
-                    Text(account.staleReason == nil && account.usage != nil ? t("請確認 T3 Code 執行中，且已登入", "Check that T3 Code is running and signed in") : t.task(account.staleReason)).font(.system(size: 11 * s)).lineLimit(1)
+                    Text(t.step(account.staleReason)).font(.system(size: 11 * s)).lineLimit(1)
                 }
                 if !rest.isEmpty && !account.expired(at: entry.date) {
                     Text(rest.map { "\(t.shortWindow($0.title)) \(isDue($0, at: entry.date) ? t("等待新資料", "waiting") : percent($0.percentLeft))" }.joined(separator: " · "))
@@ -342,10 +333,13 @@ struct PaceTile: View {
         account.needsUpdate(at: entry.date) ? 0 : max(0, (entry.pace(account)?.windows.filter { $0.runsOutIn != nil }.count ?? 0) - 1)
     }
 
+    private func shown(_ account: Account) -> AccountPace.Window? { entry.pace(account).map { $0.windows[min($0.worst, $0.windows.count - 1)] } }
     /// The medium widget: one line per account, showing its most urgent window.
     private func line(_ account: Account, _ s: CGFloat) -> some View {
         let t = entry.t, old = account.needsUpdate(at: entry.date), more = more(account)
-        let window = entry.pace(account).map { $0.windows[min($0.worst, $0.windows.count - 1)] }
+        let window = shown(account)
+        // Chinese needs a wider column only when a time has two units.
+        let wide = entry.allOld || entry.accounts.contains { !$0.needsUpdate(at: entry.date) && t.span(shown($0)?.runsOutIn ?? 0).count > 6 }
         return HStack(spacing: 6 * s) {
             AccountName(account: account, name: shortName(account, in: entry.accounts), s: s).frame(width: 78 * s, alignment: .leading)
             if let window {
@@ -358,9 +352,9 @@ struct PaceTile: View {
                 Text(percent(window.percentLeft)).fontWeight(.semibold).monospacedDigit().lineLimit(1).foregroundStyle(old ? Ink.secondary : level.number).frame(width: 34 * s, alignment: .trailing)
                 Group {
                     if old && !entry.allOld { attention(account, at: entry.date, t: t) }
-                    else if old { Status(text: t("\(t.age(window.resetsIn))後重置", "Resets \(t.span(window.resetsIn))")) }
-                    else { PaceStatus(window: window, t: t, short: true, single: !t.english) }
-                }.frame(width: (t.english ? 86 : 92) * s, alignment: .trailing)
+                    else if old { Status(text: t("\(t.span(window.resetsIn))後重置", "Resets \(t.span(window.resetsIn))")) }
+                    else { PaceStatus(window: window, t: t, short: true) }
+                }.frame(width: (t.english ? 86 : wide ? 107 : 88) * s, alignment: .trailing)
             } else {
                 Status(text: old ? t.task(account.staleReason) : t("已過重置時間 · 等待新資料", "Reset time passed · waiting for data"), level: old ? .warn : .plain)
                 Spacer(minLength: 0)

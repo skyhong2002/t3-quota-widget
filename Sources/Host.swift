@@ -4,16 +4,16 @@ let t3CodeID = "com.t3tools.t3code"
 
 /// What the app says when it is opened, which is also what clicking a widget does: whether the numbers are
 /// current, and what to do for each account that isn't. How to add widgets is only said while none are placed.
-func statusMessage(accounts: [[String: Any]]?, hasWidgets: Bool, english: Bool, now: Date) -> (title: String, text: String, needsAction: Bool) {
+func statusMessage(accounts: [[String: Any]]?, pace: [[String: Any]] = [], hasWidgets: Bool, english: Bool, now: Date) -> (title: String, text: String, needsAction: Bool) {
     func t(_ zh: String, _ en: String) -> String { english ? en : zh }
     let add = hasWidgets ? [] : [t("加入小工具：在桌面按右鍵 → 編輯小工具 → 搜尋 T3。", "To add widgets: right-click the desktop → Edit Widgets → search for T3.")]
     guard let accounts, !accounts.isEmpty else {
         return (t("還沒有帳號資料", "No accounts yet"), ([t("請開啟 T3 Code 並登入帳號，約 30 秒後會自動出現。", "Open T3 Code and sign in. Accounts appear on their own within about 30 seconds.")] + add).joined(separator: "\n\n"), true)
     }
-    var action: [String] = [], waiting: [String] = []
+    var action: [String] = [], waiting: [String] = [], current = Set<String>()
     for account in accounts {
         let checked = ((account["usage"] as? [String: Any])?["updatedAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
-        if let checked, now.timeIntervalSince(checked) <= 900 { continue }
+        if let checked, now.timeIntervalSince(checked) <= 900 { if let id = account["id"] as? String { current.insert(id) }; continue }
         let line = "• \(account["label"] as? String ?? "?")\(t("：", ": "))"
         // Same rule as Account.needsPerson in Widget.swift: old data is theirs to fix only after an hour.
         switch account["staleReason"] as? String {
@@ -26,9 +26,21 @@ func statusMessage(accounts: [[String: Any]]?, hasWidgets: Bool, english: Bool, 
         }
     }
     if !action.isEmpty, !waiting.isEmpty { waiting.insert(t("不需處理：", "Nothing to do for:"), at: 0) }
-    let lists = [action, waiting].filter { !$0.isEmpty }.map { $0.joined(separator: "\n") }
+    // Up-to-date data can still be bad news, so say which accounts are used up or about to be.
+    func span(_ seconds: Double) -> String {
+        let minutes = Int(seconds / 60)
+        return minutes >= 1440 ? t("\(minutes / 1440) 天", "\(minutes / 1440)d") : minutes >= 60 ? t("\(minutes / 60) 小時", "\(minutes / 60)h") : t("\(minutes) 分", "\(minutes)m")
+    }
+    let limits = pace.compactMap { account -> (out: Double, line: String)? in
+        guard let id = account["id"] as? String, current.contains(id), let windows = account["windows"] as? [[String: Any]],
+              let first = windows.filter({ $0["runsOutIn"] is NSNumber }).min(by: { ($0["runsOutIn"] as! NSNumber).doubleValue < ($1["runsOutIn"] as! NSNumber).doubleValue }) else { return nil }
+        let out = (first["runsOutIn"] as! NSNumber).doubleValue, back = span((first["resetsIn"] as? NSNumber)?.doubleValue ?? 0)
+        return (out, "• \(account["name"] as? String ?? "?")\(t("：", ": "))" + (out == 0 ? t("已用完，\(back)後恢復", "used up, back in \(back)") : t("\(span(out))後用完", "out in \(span(out))")))
+    }.sorted { $0.out < $1.out }.map(\.line)
+    let lists = [action, waiting, limits.isEmpty ? [] : [t("額度會提早用完：", "Running out early:")] + limits].filter { !$0.isEmpty }.map { $0.joined(separator: "\n") }
     if !action.isEmpty { return (t("\(action.count) 個帳號需要處理", action.count == 1 ? "1 account needs action" : "\(action.count) accounts need action"), (lists + add).joined(separator: "\n\n"), true) }
     if !waiting.isEmpty { return (t("\(waiting.count) 個帳號還在等待更新", waiting.count == 1 ? "1 account is waiting for an update" : "\(waiting.count) accounts are waiting for an update"), (lists + add).joined(separator: "\n\n"), false) }
+    if !limits.isEmpty { return (t("\(limits.count) 個帳號會提早用完", limits.count == 1 ? "1 account runs out early" : "\(limits.count) accounts run out early"), ([limits.joined(separator: "\n"), t("資料都是最新的。", "All data is up to date.")] + add).joined(separator: "\n\n"), false) }
     return (t("所有帳號都是最新資料", "Every account is up to date"), ([t("每 30 秒自動同步。", "Syncs on its own every 30 seconds.")] + add).joined(separator: "\n\n"), false)
 }
 /// What a click on a widget that is missing ComputAI's data says: install it, or start its dashboard.
@@ -43,6 +55,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     var timer: Timer?
     var previous: Data?
     private var accounts: [[String: Any]]?
+    private var pace: [[String: Any]] = []
     // `defaults write tw.skyhong.t3usage language en` or zh; follows the macOS language by default.
     private var english: Bool {
         let language = UserDefaults.standard.string(forKey: "language") ?? "auto"
@@ -74,6 +87,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             guard p.terminationStatus == 0, let object = try JSONSerialization.jsonObject(with: data) as? [String: Any], let accounts = object["accounts"] as? [[String: Any]] else { return }
             var published: [String: Any] = ["accounts": accounts]
             self.accounts = accounts
+            pace = object["pace"] as? [[String: Any]] ?? []
             published["language"] = english ? "en" : "zh"
             for key in ["pace", "spend", "computai"] {
                 if let value = object[key], !(value is NSNull) { published[key] = value }
@@ -122,8 +136,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
         }
         return true
     }
-    /// t3quota://computai, from a widget that ComputAI should be feeding.
+    /// t3quota://t3 from a widget whose next step is in T3 Code; t3quota://computai from one that ComputAI should be feeding.
     func application(_ application: NSApplication, open urls: [URL]) {
+        if urls.contains(where: { $0.host == "t3" }) {
+            if let t3 = NSWorkspace.shared.urlForApplication(withBundleIdentifier: t3CodeID) { NSWorkspace.shared.open(t3) } else { showStatus(hasWidgets: true) }
+            return
+        }
         guard urls.contains(where: { $0.host == "computai" }) else { return }
         let installed = FileManager.default.isExecutableFile(atPath: NSHomeDirectory() + "/.local/bin/computai")
         let message = setupMessage(installed: installed, english: english)
@@ -140,7 +158,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         } else { NSWorkspace.shared.open(URL(string: "https://github.com/Sean-Hawks/computai")!) }
     }
     private func showStatus(hasWidgets: Bool) {
-        let message = statusMessage(accounts: accounts, hasWidgets: hasWidgets, english: english, now: Date())
+        let message = statusMessage(accounts: accounts, pace: pace, hasWidgets: hasWidgets, english: english, now: Date())
         let t3 = NSWorkspace.shared.urlForApplication(withBundleIdentifier: t3CodeID)
         let alert = NSAlert()
         alert.messageText = message.title

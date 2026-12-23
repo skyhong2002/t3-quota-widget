@@ -65,7 +65,7 @@ There is no menu bar item and no dashboard window. Clicking a widget says whethe
   </tr>
   <tr>
     <td><img src="docs/previews/spend-by-computer-medium.png" alt="Spend by Machine, medium"><br><b>Spend by Machine</b>: this month per machine, from ComputAI's device ledger. A clock marks a computer that isn't reporting now.</td>
-    <td><img src="docs/previews/machines-large.png" alt="Machines, large"><br><b>Machines</b>: online state and live load for each machine. CPU at 80% or above and memory at 90% or above get a warning.</td>
+    <td><img src="docs/previews/machines-large.png" alt="Machines, large"><br><b>Machines</b>: online state and live load for each machine. CPU at 80%, GPU at 95% and memory at 90% or above get a warning.</td>
   </tr>
 </table>
 
@@ -119,7 +119,7 @@ flowchart LR
 ```
 
 1. **T3 Code checks the quotas.** T3 already polls each provider for its usage limits and caches the result. This app reads those caches and never calls a provider itself.
-2. **A usage hub fills the gaps.** If T3 has a usage-limit source enabled, such as a CLI Proxy that holds the same accounts, the app reads it through T3 at most every 4 minutes. A hub entry stands in for an account when it matches both the driver and the email, and only when T3's own check failed or fell more than 10 minutes behind. The card then names **CLI Proxy** next to the plan. Use a hub only for Claude and Codex logins; never put an Antigravity login in one (see [Antigravity](#antigravity)).
+2. **A usage hub fills the gaps.** If T3 has a usage-limit source enabled, such as a CLI Proxy that holds the same accounts, the app reads it through T3 at most every 4 minutes. A hub entry stands in for an account when it matches both the driver and the email, and only when T3's own check failed or fell more than 10 minutes behind. The card then says **via CLI Proxy** next to the plan. Use a hub only for Claude and Codex logins; never put an Antigravity login in one (see [Antigravity](#antigravity)).
 3. **The background app writes one snapshot** to `/Users/Shared/T3QuotaWidget/accounts.json` (folder mode 0700). The widgets are sandboxed and can read only that folder.
 4. **WidgetKit decides when to redraw.** The app asks for a redraw only when a quota or spend figure actually changed, at most every 10 minutes for quotas and every 30 minutes for spend.
 
@@ -141,8 +141,8 @@ When nothing can refresh an account, the card says what to do instead of a gener
 
 | Card says | Meaning | Fix |
 |---|---|---|
-| **Sign in again** · 需重新登入 | T3 reports this account as signed out, and no hub has it. | Sign in again for that account, e.g. `CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`. |
-| **Allow access** · 需開啟權限 | T3 needs your permission to read this agent's limits. | T3 Code → **Settings → Providers** → the account → turn on **Usage access**. |
+| **Signed out** · 已登出 | T3 reports this account as signed out, and no hub has it. | Sign in again for that account, e.g. `CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`. |
+| **No access** · 無讀取權限 | T3 needs your permission to read this agent's limits. | T3 Code → **Settings → Providers** → the account → turn on **Usage access**. |
 | **Check refused** · 查詢被拒 | The hub's last check was refused with HTTP 429. | Nothing. The hub retries on its own. |
 
 Accounts with one of these reasons don't trigger the automatic T3 refresh, because a refresh can't fix them.
