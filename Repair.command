@@ -3,6 +3,11 @@ set -e
 TASK_WIDGET_ROOT="$(cd -- "$(dirname -- "$0")" && pwd)"
 TASK_LSREGISTER='/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'
 TASK_INSTALLED='/Applications/T3 帳號額度 Widget.app'
+if [[ ! -d "$TASK_INSTALLED" ]]; then
+  printf '尚未安裝，請先執行 Install.command。\nNot installed yet. Run Install.command first.\n\n按 Enter 關閉 · Press Enter to close.'
+  read -r TASK_REPAIR_DONE
+  exit 1
+fi
 # Only this application's extension is stopped. No global database/cache reset.
 /usr/bin/pkill -TERM -x T3Widget || true
 for TASK_BUNDLE in "$TASK_WIDGET_ROOT/build/T3 帳號額度 Widget.app" "$TASK_INSTALLED"; do
@@ -13,6 +18,6 @@ done
 /usr/bin/pluginkit -a "$TASK_INSTALLED/Contents/PlugIns/T3Widget.appex"
 /usr/bin/pluginkit -e use -i tw.skyhong.t3usage.widget
 /bin/launchctl kickstart -k "gui/$(/usr/bin/id -u)/tw.skyhong.t3usage"
-printf '已重登錄這個 Widget。請檢查桌面畫面。\n'
-printf '按 Enter 關閉。'
+printf '\n已重新登錄小工具，請查看桌面。\nWidgets re-registered. Check the desktop.\n\n'
+printf '按 Enter 關閉 · Press Enter to close.'
 read -r TASK_REPAIR_DONE

@@ -7,7 +7,7 @@
 
 Native macOS desktop widgets for the Claude, Codex and Antigravity accounts you use in [T3 Code](https://t3.codes). Each widget shows how much quota is left and whether it will last until the next reset. If you also run [ComputAI](https://github.com/Sean-Hawks/computai), the widgets add what your usage would cost at API prices and how your machines are doing.
 
-There is no menu bar item and no dashboard window. A small background app reads data T3 Code already has, and WidgetKit draws it on your desktop.
+There is no menu bar item and no dashboard window. Clicking a widget says whether every account is up to date and what to do for any that isn't. A small background app reads data T3 Code already has, and WidgetKit draws it on your desktop.
 
 ![Every widget, rendered from the widget code with synthetic accounts](docs/preview.png)
 
@@ -40,19 +40,19 @@ There is no menu bar item and no dashboard window. A small background app reads 
 
 | Widget | Sizes | Source | Shows |
 |---|---|---|---|
-| **Limit Pace** | medium, large | T3 Code | For each account, whether each window runs out before it resets at the current pace. Medium shows each account's most urgent window. Large shows all windows. |
+| **Limit Pace** | medium, large | T3 Code | For each account, whether each window runs out before it resets at the current pace. Medium shows each account's most urgent window. Large shows all windows. An account that can't be read stays listed with the reason. |
 | **Account Quotas** | large | T3 Code | All accounts: plan when T3 reports one, quota left, time to reset, and Codex reset credits. |
-| **Claude 1–3, Codex 1–2** | medium, large | T3 Code or a usage hub | One account per widget, in larger type. |
+| **Claude 1–3, Codex 1–2** | medium, large | T3 Code or a usage hub | One account per widget, in larger type, with pace. Large adds the clock time of each reset. |
 | **Antigravity · Gemini** | medium, large | T3 Code | Gemini 5-hour and weekly quotas for one pinned Google account (see [Configuration](#configuration)). |
 | **AI Spend** | small, medium | ComputAI | Total and per-provider costs at API list prices. Small shows today and this month. Medium adds yesterday. |
 | **14-Day Spend** | medium | ComputAI | Daily Claude, Codex, and Gemini spend (when Gemini has usage). |
 | **14-Day Tokens** | small, medium | ComputAI | Daily tokens by provider, cached input included, in the same stacked bars as 14-Day Spend. |
 | **Spend by Computer** | medium | ComputAI | This month's spend per computer. |
-| **Machines** | medium, large | ComputAI | Which machines are online, with CPU, GPU, memory and power. |
+| **Machines** | medium, large | ComputAI | Which machines are online, with CPU, GPU, memory and power. When they don't all fit, the busiest are shown and the rest are counted. |
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/previews/limit-pace-large.png" alt="Limit Pace, large"><br><b>Limit Pace</b>: the white mark is the share of the window still to come. A bar shorter than its mark is using quota faster than time is passing.</td>
+    <td width="50%"><img src="docs/previews/limit-pace-large.png" alt="Limit Pace, large"><br><b>Limit Pace</b>: the mark is the share of the window still to come. A bar shorter than its mark is using quota faster than time is passing.</td>
     <td width="50%"><img src="docs/previews/account-quotas-large.png" alt="Account Quotas, large"><br><b>Account Quotas</b>: every account in one place, with ComputAI's spend along the bottom.</td>
   </tr>
   <tr>
@@ -60,12 +60,12 @@ There is no menu bar item and no dashboard window. A small background app reads 
     <td><img src="docs/previews/ai-spend-medium.png" alt="AI Spend, medium"><br><b>AI Spend</b>: today, yesterday and this month at API list prices.</td>
   </tr>
   <tr>
-    <td><img src="docs/previews/spend-14-day-medium.png" alt="14-Day Spend, medium"><br><b>14-Day Spend</b>: daily spend by provider. Today's bar is drawn darker because the day isn't over yet.</td>
+    <td><img src="docs/previews/spend-14-day-medium.png" alt="14-Day Spend, medium"><br><b>14-Day Spend</b>: daily spend by provider. The highest day carries its value, and today is lighter because the day isn't over yet.</td>
     <td><img src="docs/previews/ai-tokens-medium.png" alt="14-Day Tokens, medium"><br><b>14-Day Tokens</b>: the same chart counting tokens instead of dollars.</td>
   </tr>
   <tr>
-    <td><img src="docs/previews/spend-by-computer-medium.png" alt="Spend by Computer, medium"><br><b>Spend by Computer</b>: this month per machine, from ComputAI's device ledger.</td>
-    <td><img src="docs/previews/machines-large.png" alt="Machines, large"><br><b>Machines</b>: online state and live load for each machine. CPU at 80% or above and memory at 90% or above turn orange.</td>
+    <td><img src="docs/previews/spend-by-computer-medium.png" alt="Spend by Computer, medium"><br><b>Spend by Computer</b>: this month per machine, from ComputAI's device ledger. A clock marks a computer that isn't reporting now.</td>
+    <td><img src="docs/previews/machines-large.png" alt="Machines, large"><br><b>Machines</b>: online state and live load for each machine. CPU at 80% or above and memory at 90% or above get a warning.</td>
   </tr>
 </table>
 
@@ -92,7 +92,7 @@ The installer copies **T3 帳號額度 Widget.app** to `/Applications` and regis
 The spend and machine widgets need [ComputAI](https://github.com/Sean-Hawks/computai) at `~/.local/bin/computai`.
 
 - **14-Day Spend, 14-Day Tokens, Spend by Computer, Machines:** these read the ComputAI dashboard's `/api/state` on `127.0.0.1:8765`, so `computai --web` must be running. A launch agent can keep it running.
-- **AI Spend:** without the dashboard, the app runs the ComputAI CLI instead, at most once every 5 minutes, and keeps the last good result if a run fails. In that mode, AI Spend shows only the monthly breakdown by provider and today's total.
+- **AI Spend:** without the dashboard, the app runs the ComputAI CLI instead, at most once every 5 minutes, and keeps the last good result if a run fails. In that mode, AI Spend shows only the monthly breakdown by provider and today's total, and says how to get the rest.
 
 Every Claude home configured in T3, proxy accounts included, is passed to ComputAI, so all accounts on this Mac are counted. Other computers come from ComputAI's own `[machines]` settings.
 
@@ -117,7 +117,7 @@ flowchart LR
 ```
 
 1. **T3 Code checks the quotas.** T3 already polls each provider for its usage limits and caches the result. This app reads those caches and never calls a provider itself.
-2. **A usage hub fills the gaps.** If T3 has a usage-limit source enabled, such as a CLI Proxy that holds the same accounts, the app reads it through T3 at most every 4 minutes. A hub entry stands in for an account when it matches both the driver and the email, and only when T3's own check failed or fell more than 10 minutes behind. The card then names **CLI Proxy** as its source instead of **T3 Code**. Use a hub only for Claude and Codex logins; never put an Antigravity login in one (see [Antigravity](#antigravity)).
+2. **A usage hub fills the gaps.** If T3 has a usage-limit source enabled, such as a CLI Proxy that holds the same accounts, the app reads it through T3 at most every 4 minutes. A hub entry stands in for an account when it matches both the driver and the email, and only when T3's own check failed or fell more than 10 minutes behind. The card then names **CLI Proxy** next to the plan. Use a hub only for Claude and Codex logins; never put an Antigravity login in one (see [Antigravity](#antigravity)).
 3. **The background app writes one snapshot** to `/Users/Shared/T3QuotaWidget/accounts.json` (folder mode 0700). The widgets are sandboxed and can read only that folder.
 4. **WidgetKit decides when to redraw.** The app asks for a redraw only when a quota or spend figure actually changed, at most every 10 minutes for quotas and every 30 minutes for spend.
 
@@ -125,22 +125,22 @@ flowchart LR
 
 ![A card filled in by a usage hub, and a card that cannot refresh and says why](docs/previews/account-states-medium.png)
 
-A quota more than 15 minutes old turns the card's status into an orange warning. The widgets never assume a quota has reset. A window whose reset time has passed shows **due · updating** until fresh data arrives.
+A quota more than 15 minutes old is greyed out, and the card says how old it is instead of forecasting from it. The widgets never assume a quota has reset. A window whose reset time has passed shows **due · updating** until fresh data arrives.
 
 The app repairs what it can on its own:
 
 | What happened | What the app does | What you see |
 |---|---|---|
 | T3 stopped refreshing, for example after the Mac slept | Asks the running T3 to refresh, at most every 10 minutes. It issues a 5-minute token with T3's own CLI, makes the same `server.refreshProviders` call as T3's refresh button, then revokes the token. | Fresh numbers within a few minutes |
-| T3 can't read an account, but a usage hub can | Uses the hub's copy of that account | The card names **CLI Proxy** as its source |
-| A check fails and nothing newer is available | Keeps the last good quota | **Data is stale** |
+| T3 can't read an account, but a usage hub can | Uses the hub's copy of that account | The card names **CLI Proxy** next to the plan |
+| A check fails and nothing newer is available | Keeps the last good quota | **Not updated**, with its age |
 
 When nothing can refresh an account, the card says what to do instead of a generic warning:
 
 | Card says | Meaning | Fix |
 |---|---|---|
 | **Sign in again** · 需重新登入 | T3 reports this account as signed out, and no hub has it. | Sign in again for that account, e.g. `CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`. |
-| **Allow usage access** · 需允許用量存取 | T3 needs your permission to read this agent's limits. | T3 Code → **Settings → Providers** → the account → turn on **Usage access**. |
+| **Allow access** · 需允許用量存取 | T3 needs your permission to read this agent's limits. | T3 Code → **Settings → Providers** → the account → turn on **Usage access**. |
 | **Rate limited** · 查詢被限流 | The hub's last check was refused with HTTP 429. | Nothing. The hub retries on its own. |
 
 Accounts with one of these reasons don't trigger the automatic T3 refresh, because a refresh can't fix them.
@@ -188,7 +188,7 @@ Don't upload local caches, snapshots, or screenshots that show account emails. E
 | Symptom | Try |
 |---|---|
 | The widgets don't appear in **Edit Widgets** | Double-click `Repair.command`. It re-registers this app's widget extension only and restarts the background app. |
-| A card says **Data is stale** | See [When data goes stale](#when-data-goes-stale). Check that T3 Code is running and the account is signed in there. |
+| A card says **Not updated**, or shows an age such as **3h old** | See [When data goes stale](#when-data-goes-stale). Check that T3 Code is running and the account is signed in there. |
 | The spend or machine widgets are empty | Make sure `computai --web` is running and `curl 127.0.0.1:8765/api/state` answers. |
 | Anything else | Double-click `Diagnose.command`. It saves WidgetKit's last 15 minutes of logs to `widget-diagnostic.txt`, which git ignores. |
 
@@ -199,6 +199,7 @@ The background app logs to `~/Library/Application Support/T3UsageDesktop/widget.
 ```sh
 python3 -m unittest discover -s tests     # reader tests (stdlib only)
 python3 scripts/previews.py               # re-render docs/preview.png and docs/previews/*.png
+python3 scripts/states.py build/states    # render every widget in every state, language and appearance
 python3 scripts/build.py                  # build into build/ without installing
 ```
 
@@ -211,6 +212,7 @@ Sources/Host.swift            background app: runs the reader, writes the snapsh
 scripts/reader.py             reads T3, the usage hub and ComputAI and builds the snapshot (Python 3 stdlib)
 scripts/build.py              compiles, signs ad hoc, and with --install installs and registers the app
 scripts/previews.py           renders README images from the real views
+scripts/states.py             renders every state for checking a layout change; --ref compares with another commit
 tests/test_reader.py          reader tests
 ```
 

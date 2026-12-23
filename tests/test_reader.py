@@ -182,16 +182,16 @@ class ReaderTest(unittest.TestCase):
         def row(title, used, resets_in_minutes, minutes):
             return {'title': title, 'window': {'usedPercent': used, 'windowMinutes': minutes,
                     'resetsAt': r.utc(1000 * 60 + resets_in_minutes * 60)}}
-        accounts = [{'provider': 'claude', 'label': 'me@example.test', 'plan': 'Claude Max Subscription',
+        accounts = [{'id': 'claude/1', 'provider': 'claude', 'label': 'me@example.test', 'plan': 'Claude Max Subscription',
                      'usage': {'updatedAt': 'x', 'usageRows': [row('Session', 50, 200, 300), row('Weekly · Fable', 10, 5000, 10080),
                                                                row('Weekly', 100, 60, 10080), row('Weekly', 1, 10079, 10080),
                                                                row('Weekly', 30, 0, 10080)]}},
-                    {'provider': 'agy', 'label': 'old', 'usage': {'updatedAt': 'x', 'usageRows': [row('Session', 5, -1, 300)]}},
+                    {'id': 'agy/1', 'provider': 'agy', 'label': 'old', 'usage': {'updatedAt': 'x', 'usageRows': [row('Session', 5, -1, 300)]}},
                     {'provider': 'codex', 'label': 'other', 'usage': None}]
         p = r.pace(accounts, now=1000 * 60)
         self.assertEqual(len(p), 1)
         a = p[0]
-        self.assertEqual((a['name'], a['plan']), ('me', 'Claude Max'))
+        self.assertEqual((a['id'], a['name'], a['plan']), ('claude/1', 'me', 'Claude Max'))
         session, fable, spent, fresh = a['windows']
         self.assertEqual((session['title'], session['runsOutIn']), ('Session', 6000))   # 50% in 100 min -> 100 more min, reset in 200
         self.assertEqual((fable['title'], fable['runsOutIn']), ('Weekly · Fable', None))

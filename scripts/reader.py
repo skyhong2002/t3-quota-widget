@@ -317,7 +317,7 @@ def pace(accounts, now=None):
                             'elapsedPercent': round(100 * elapsed / length, 1), 'resetsIn': round(resets_in), 'runsOutIn': runs_out})
         if windows:
             worst = min(range(len(windows)), key=lambda i: (windows[i]['runsOutIn'] is None, windows[i]['runsOutIn'] or 0, windows[i]['percentLeft']))
-            result.append({'provider': account['provider'], 'name': account['label'].split('@')[0],
+            result.append({'id': account['id'], 'provider': account['provider'], 'name': account['label'].split('@')[0],
                            'plan': (account.get('plan') or '').replace(' Subscription', ''),
                            'updatedAt': usage['updatedAt'], 'worst': worst, 'windows': windows})
     return result

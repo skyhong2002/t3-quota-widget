@@ -57,6 +57,7 @@ ACCOUNTS = [
 # check stopped, and one nothing can refresh, which says why.
 hub = account('claude', 'team@example.com', 'Claude Team Subscription',
               [row('five_hour', 'Session', 40, 29, 300), row('seven_day', 'Weekly', 53, 6060, WEEK)])
+hub['id'] = 'claude/hub'   # team@example.com is already in ACCOUNTS
 hub['usage']['source'] = 'hub'
 signed_out = account('claude', 'old-laptop@example.com', 'Claude Max Subscription',
                      [row('seven_day', 'Weekly', 76, -13 * 1440, WEEK), row('fable', 'Weekly · Fable', 58, -13 * 1440, WEEK)])
@@ -91,7 +92,7 @@ LEDGER['usage'] = reader.provider_usage(
     [{'source': 'claude', 'cost_usd': 402.1, 'tokens': 542500000},
      {'source': 'codex', 'cost_usd': 900.5, 'tokens': 3263000000}],
     DAILY)
-SNAPSHOT = {'accounts': ACCOUNTS, 'pace': reader.pace(ACCOUNTS, now=NOW.timestamp()),
+SNAPSHOT = {'accounts': ACCOUNTS, 'pace': reader.pace(ACCOUNTS + STATES, now=NOW.timestamp()),
             'spend': reader.spend_from(LEDGER),
             'computai': LEDGER, 'language': 'en', 'states': STATES}
 
@@ -105,7 +106,8 @@ let snap = try! JSONDecoder().decode(Snapshot.self, from: Data(contentsOf: URL(f
 let out = URL(fileURLWithPath: CommandLine.arguments[2])
 let now = ISO8601DateFormatter().date(from: CommandLine.arguments[3])!
 let e = Entry(date: now, accounts: snap.accounts, pace: snap.pace ?? [], spend: snap.spend, ledger: snap.computai, language: "en")
-let single = SingleEntry(date: now, account: snap.accounts.first, language: "en")
+func pace(_ account: Account?) -> AccountPace? { snap.pace?.first { $0.id == account?.id } }
+let single = SingleEntry(date: now, account: snap.accounts.first, pace: pace(snap.accounts.first), language: "en")
 struct States: Codable { var states: [Account] }
 let states = try! JSONDecoder().decode(States.self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))).states
 let S = CGSize(width: 170, height: 170), M = CGSize(width: 364, height: 170), L = CGSize(width: 364, height: 382)
@@ -146,7 +148,7 @@ MainActor.assumeIsolated {
     for (name, size, view) in widgets { save(Card(size: size, content: view).padding(8), "previews/\(name).png") }
     let pair = HStack(spacing: 16) {
         ForEach(Array(states.enumerated()), id: \.offset) { _, account in
-            Card(size: M, content: SingleTile(entry: SingleEntry(date: now, account: account, language: "en")))
+            Card(size: M, content: SingleTile(entry: SingleEntry(date: now, account: account, pace: pace(account), language: "en")))
         }
     }
     save(pair.padding(8), "previews/account-states-medium.png")
