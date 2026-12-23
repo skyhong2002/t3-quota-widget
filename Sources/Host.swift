@@ -17,11 +17,12 @@ func statusMessage(accounts: [[String: Any]]?, hasWidgets: Bool, english: Bool, 
         let line = "• \(account["label"] as? String ?? "?")\(t("：", ": "))"
         switch account["staleReason"] as? String {
         case "signedOut": action.append(line + t("請重新登入", "sign in again"))
-        case "usageAccess": action.append(line + t("在設定 → Providers 開啟 Usage access", "turn on Usage access in Settings → Providers"))
-        case "rateLimited": waiting.append(line + t("查詢被限流，會自動重試", "rate limited, retries on its own"))
+        case "usageAccess": action.append(line + t("在 Settings → Providers 開啟 Usage access", "turn on Usage access in Settings → Providers"))
+        case "rateLimited": waiting.append(line + t("上次查詢被拒，會自動重試", "last check refused, retries on its own"))
         default: waiting.append(line + t("等待 T3 Code 更新", "waiting for T3 Code to refresh"))
         }
     }
+    if !action.isEmpty, !waiting.isEmpty { waiting.insert(t("不需處理：", "Nothing to do for:"), at: 0) }
     let lists = [action, waiting].filter { !$0.isEmpty }.map { $0.joined(separator: "\n") }
     if !action.isEmpty { return (t("\(action.count) 個帳號需要處理", action.count == 1 ? "1 account needs you" : "\(action.count) accounts need you"), (lists + add).joined(separator: "\n\n"), true) }
     if !waiting.isEmpty { return (t("\(waiting.count) 個帳號還在等待更新", waiting.count == 1 ? "1 account is waiting for an update" : "\(waiting.count) accounts are waiting for an update"), (lists + add).joined(separator: "\n\n"), false) }

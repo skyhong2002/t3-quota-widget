@@ -71,7 +71,9 @@ There is no menu bar item and no dashboard window. Clicking a widget says whethe
 
 ### How Limit Pace projects
 
-Each window is treated as a straight line from its start. At the average rate so far, would it reach 0% before it resets? Projections start once 5% of a window has passed. Bursty use makes them rough, so read them as a warning, not a forecast. A window that has reset since it was last read is left out, because the old percentage no longer applies.
+Red means a window is used up or runs out within the hour, a filled amber triangle means within a day, and an outlined one means later than that. A window whose reset has passed stays listed as **Waiting** until a new reading arrives.
+
+Each window is treated as a straight line from its start. At the average rate so far, would it reach 0% before it resets? Projections start once 5% of a window has passed. Bursty use makes them rough, so read them as a warning, not a forecast.
 
 ## Install
 
@@ -141,7 +143,7 @@ When nothing can refresh an account, the card says what to do instead of a gener
 |---|---|---|
 | **Sign in again** · 需重新登入 | T3 reports this account as signed out, and no hub has it. | Sign in again for that account, e.g. `CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`. |
 | **Allow access** · 需授權用量 | T3 needs your permission to read this agent's limits. | T3 Code → **Settings → Providers** → the account → turn on **Usage access**. |
-| **Rate limited** · 查詢被限流 | The hub's last check was refused with HTTP 429. | Nothing. The hub retries on its own. |
+| **Check refused** · 查詢被拒 | The hub's last check was refused with HTTP 429. | Nothing. The hub retries on its own. |
 
 Accounts with one of these reasons don't trigger the automatic T3 refresh, because a refresh can't fix them.
 
