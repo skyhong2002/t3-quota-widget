@@ -15,11 +15,14 @@ func statusMessage(accounts: [[String: Any]]?, hasWidgets: Bool, english: Bool, 
         let checked = ((account["usage"] as? [String: Any])?["updatedAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
         if let checked, now.timeIntervalSince(checked) <= 900 { continue }
         let line = "• \(account["label"] as? String ?? "?")\(t("：", ": "))"
+        // Same rule as Account.needsPerson in Widget.swift: old data is theirs to fix only after an hour.
         switch account["staleReason"] as? String {
         case "signedOut": action.append(line + t("請重新登入", "sign in again"))
         case "usageAccess": action.append(line + t("在 Settings → Providers 開啟 Usage access", "turn on Usage access in Settings → Providers"))
         case "rateLimited": waiting.append(line + t("上次查詢被拒，會自動重試", "last check refused, retries on its own"))
-        default: waiting.append(line + t("等待 T3 Code 更新", "waiting for T3 Code to refresh"))
+        default:
+            if let checked, now.timeIntervalSince(checked) <= 3600 { waiting.append(line + t("等待 T3 Code 更新", "waiting for T3 Code to refresh")) }
+            else { action.append(line + t("確認 T3 Code 正在執行，且已登入", "check that T3 Code is running and signed in")) }
         }
     }
     if !action.isEmpty, !waiting.isEmpty { waiting.insert(t("不需處理：", "Nothing to do for:"), at: 0) }

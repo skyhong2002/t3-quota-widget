@@ -71,7 +71,7 @@ There is no menu bar item and no dashboard window. Clicking a widget says whethe
 
 ### How Limit Pace projects
 
-Red means a window is used up or runs out within the hour, a filled amber triangle means within a day, and an outlined one means later than that. A window whose reset has passed stays listed as **Waiting** until a new reading arrives.
+Red means a window is used up or runs out within the hour, and amber means it runs out later but still before its reset. A window whose reset has passed stays listed as **Waiting** until a new reading arrives.
 
 Each window is treated as a straight line from its start. At the average rate so far, would it reach 0% before it resets? Projections start once 5% of a window has passed. Bursty use makes them rough, so read them as a warning, not a forecast.
 
@@ -85,9 +85,9 @@ cd t3-quota-widget
 python3 scripts/build.py --install      # or double-click Install.command
 ```
 
-Then right-click the desktop, choose **Edit Widgets**, search for **T3**, and drag in the widgets you want. Gallery names are bilingual, for example **額度速度 · Limit Pace**.
+Then right-click the desktop, choose **Edit Widgets**, search for **T3**, and drag in the widgets you want. Gallery names are bilingual, for example **用量步調 · Limit Pace**.
 
-The installer copies **T3 帳號額度 Widget.app** to `/Applications` and registers its background launch agent, `tw.skyhong.t3usage`. Running it again upgrades in place. It does not modify T3 Code or stop other apps.
+The installer copies **T3 帳號額度 Widget.app** (shown as **T3 Quota Widget** when the Mac is in English) to `/Applications` and registers its background launch agent, `tw.skyhong.t3usage`. Running it again upgrades in place. It does not modify T3 Code or stop other apps.
 
 ### Optional: ComputAI
 
@@ -127,7 +127,7 @@ flowchart LR
 
 ![A card filled in by a usage hub, and a card that cannot refresh and says why](docs/previews/account-states-medium.png)
 
-A quota more than 15 minutes old is greyed out, and the card says how old it is instead of forecasting from it. The widgets never assume a quota has reset. A window whose reset time has passed shows a dash and **Reset time passed · waiting for data** until a new reading arrives.
+Every widget says when its data was read, at the bottom right. A quota more than 15 minutes old is greyed out, and the card says how old it is instead of forecasting from it. The app keeps retrying; after an hour the widget names the app to check, T3 Code or ComputAI. The widgets never assume a quota has reset. A window whose reset time has passed shows a dash and **Reset time passed · waiting for data** until a new reading arrives.
 
 The app repairs what it can on its own:
 
@@ -135,14 +135,14 @@ The app repairs what it can on its own:
 |---|---|---|
 | T3 stopped refreshing, for example after the Mac slept | Asks the running T3 to refresh, at most every 10 minutes. It issues a 5-minute token with T3's own CLI, makes the same `server.refreshProviders` call as T3's refresh button, then revokes the token. | Fresh numbers within a few minutes |
 | T3 can't read an account, but a usage hub can | Uses the hub's copy of that account | The card names **CLI Proxy** next to the plan |
-| A check fails and nothing newer is available | Keeps the last good quota | **Not updated**, with its age |
+| A check fails and nothing newer is available | Keeps the last good quota | How old it is, for example **3h old** |
 
 When nothing can refresh an account, the card says what to do instead of a generic warning:
 
 | Card says | Meaning | Fix |
 |---|---|---|
 | **Sign in again** · 需重新登入 | T3 reports this account as signed out, and no hub has it. | Sign in again for that account, e.g. `CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`. |
-| **Allow access** · 需授權用量 | T3 needs your permission to read this agent's limits. | T3 Code → **Settings → Providers** → the account → turn on **Usage access**. |
+| **Allow access** · 需開啟權限 | T3 needs your permission to read this agent's limits. | T3 Code → **Settings → Providers** → the account → turn on **Usage access**. |
 | **Check refused** · 查詢被拒 | The hub's last check was refused with HTTP 429. | Nothing. The hub retries on its own. |
 
 Accounts with one of these reasons don't trigger the automatic T3 refresh, because a refresh can't fix them.
@@ -190,7 +190,7 @@ Don't upload local caches, snapshots, or screenshots that show account emails. E
 | Symptom | Try |
 |---|---|
 | The widgets don't appear in **Edit Widgets** | Double-click `Repair.command`. It re-registers this app's widget extension only and restarts the background app. |
-| A card says **Not updated**, or shows an age such as **3h old** | See [When data goes stale](#when-data-goes-stale). Check that T3 Code is running and the account is signed in there. |
+| A card shows an age such as **3h old** | See [When data goes stale](#when-data-goes-stale). Check that T3 Code is running and the account is signed in there. |
 | The spend or machine widgets are empty | Make sure `computai --web` is running and `curl 127.0.0.1:8765/api/state` answers. |
 | Anything else | Double-click `Diagnose.command`. It saves WidgetKit's last 15 minutes of logs to `widget-diagnostic.txt`, which git ignores. |
 
