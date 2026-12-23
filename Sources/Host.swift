@@ -3,26 +3,29 @@ import WidgetKit
 let t3CodeID = "com.t3tools.t3code"
 
 /// What the app says when it is opened, which is also what clicking a widget does: whether the numbers are
-/// current, and what to do for each account that isn't.
-func statusMessage(accounts: [[String: Any]]?, english: Bool, now: Date) -> (title: String, text: String) {
+/// current, and what to do for each account that isn't. How to add widgets is only said while none are placed.
+func statusMessage(accounts: [[String: Any]]?, hasWidgets: Bool, english: Bool, now: Date) -> (title: String, text: String, needsAction: Bool) {
     func t(_ zh: String, _ en: String) -> String { english ? en : zh }
-    let add = t("加入小工具：在桌面按右鍵 → 編輯小工具 → 搜尋 T3。", "To add widgets: right-click the desktop → Edit Widgets → search for T3.")
+    let add = hasWidgets ? [] : [t("加入小工具：在桌面按右鍵 → 編輯小工具 → 搜尋 T3。", "To add widgets: right-click the desktop → Edit Widgets → search for T3.")]
     guard let accounts, !accounts.isEmpty else {
-        return (t("還沒有帳號資料", "No accounts yet"), t("請開啟 T3 Code 並登入帳號，約 30 秒後會自動同步。", "Open T3 Code and sign in. Accounts sync on their own within about 30 seconds.") + "\n\n" + add)
+        return (t("還沒有帳號資料", "No accounts yet"), ([t("請開啟 T3 Code 並登入帳號，約 30 秒後會自動同步。", "Open T3 Code and sign in. Accounts sync on their own within about 30 seconds.")] + add).joined(separator: "\n\n"), true)
     }
-    let waiting = accounts.compactMap { account -> String? in
+    var action: [String] = [], waiting: [String] = []
+    for account in accounts {
         let checked = ((account["usage"] as? [String: Any])?["updatedAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
-        if let checked, now.timeIntervalSince(checked) <= 900 { return nil }
-        let fix = switch account["staleReason"] as? String {
-        case "signedOut": t("請在 T3 Code 重新登入", "sign in again in T3 Code")
-        case "usageAccess": t("請在 T3 Code → 設定 → Providers 開啟 Usage access", "turn on Usage access in T3 Code → Settings → Providers")
-        case "rateLimited": t("查詢被限流，會自動重試", "rate limited, retries on its own")
-        default: t("等待 T3 Code 更新", "waiting for T3 Code to refresh")
+        if let checked, now.timeIntervalSince(checked) <= 900 { continue }
+        let line = "• \(account["label"] as? String ?? "?")\(t("：", ": "))"
+        switch account["staleReason"] as? String {
+        case "signedOut": action.append(line + t("請重新登入", "sign in again"))
+        case "usageAccess": action.append(line + t("在設定 → Providers 開啟 Usage access", "turn on Usage access in Settings → Providers"))
+        case "rateLimited": waiting.append(line + t("查詢被限流，會自動重試", "rate limited, retries on its own"))
+        default: waiting.append(line + t("等待 T3 Code 更新", "waiting for T3 Code to refresh"))
         }
-        return "• \(account["label"] as? String ?? "?")\(t("：", ": "))\(fix)"
     }
-    if waiting.isEmpty { return (t("\(accounts.count) 個帳號都是最新資料", accounts.count == 1 ? "Your account is up to date" : "All \(accounts.count) accounts are up to date"), add) }
-    return (t("\(waiting.count) 個帳號需要處理", waiting.count == 1 ? "1 account isn't updating" : "\(waiting.count) accounts aren't updating"), waiting.joined(separator: "\n") + "\n\n" + add)
+    let lists = [action, waiting].filter { !$0.isEmpty }.map { $0.joined(separator: "\n") }
+    if !action.isEmpty { return (t("\(action.count) 個帳號需要處理", action.count == 1 ? "1 account needs you" : "\(action.count) accounts need you"), (lists + add).joined(separator: "\n\n"), true) }
+    if !waiting.isEmpty { return (t("\(waiting.count) 個帳號還在等待更新", waiting.count == 1 ? "1 account is waiting for an update" : "\(waiting.count) accounts are waiting for an update"), (lists + add).joined(separator: "\n\n"), false) }
+    return (t("所有帳號都是最新資料", "Every account is up to date"), ([t("每 30 秒自動同步。", "Syncs on its own every 30 seconds.")] + add).joined(separator: "\n\n"), false)
 }
 final class Delegate: NSObject, NSApplicationDelegate {
     var timer: Timer?
@@ -101,16 +104,25 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         sync(forceReload: true)
-        let message = statusMessage(accounts: accounts, english: english, now: Date())
+        WidgetCenter.shared.getCurrentConfigurations { result in
+            let placed = (try? result.get())?.isEmpty == false
+            DispatchQueue.main.async { self.showStatus(hasWidgets: placed) }
+        }
+        return true
+    }
+    private func showStatus(hasWidgets: Bool) {
+        let message = statusMessage(accounts: accounts, hasWidgets: hasWidgets, english: english, now: Date())
+        let t3 = NSWorkspace.shared.urlForApplication(withBundleIdentifier: t3CodeID)
         let alert = NSAlert()
         alert.messageText = message.title
         alert.informativeText = message.text
-        alert.addButton(withTitle: english ? "OK" : "好")
-        let t3 = NSWorkspace.shared.urlForApplication(withBundleIdentifier: t3CodeID)
-        if t3 != nil { alert.addButton(withTitle: english ? "Open T3 Code" : "開啟 T3 Code") }
+        let open = english ? "Open T3 Code" : "開啟 T3 Code", close = english ? "OK" : "好"
+        // The default button is the one that helps: T3 Code when an account needs something, otherwise close.
+        let buttons = t3 == nil ? [close] : message.needsAction ? [open, close] : [close, open]
+        buttons.forEach { alert.addButton(withTitle: $0) }
         NSApp.activate(ignoringOtherApps: true)   // a background app's alert would open behind other windows
-        if alert.runModal() == .alertSecondButtonReturn, let t3 { NSWorkspace.shared.open(t3) }
-        return true
+        let chosen = buttons[max(0, min(buttons.count - 1, alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue))]
+        if chosen == open, let t3 { NSWorkspace.shared.open(t3) }
     }
 }
 let app = NSApplication.shared; let delegate = Delegate(); app.delegate = delegate; app.setActivationPolicy(.accessory); app.run()

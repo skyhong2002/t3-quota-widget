@@ -253,7 +253,8 @@ def ledger(state):
         return values[index] if index < len(values) else 0
 
     days = [{'day': labels[i][5:].replace('-', '/'),
-             **{provider: round(spend_on(series.get(provider, []), i), 2) for provider in providers}}
+             **{provider: round(spend_on(series.get(provider, []), i), 2) for provider in providers},
+             'other': round(sum(spend_on(values, i) for provider, values in series.items() if provider not in providers), 2)}
             for i in range(max(0, len(labels) - 14), len(labels))]
     token_days = None
     if token_series is not None:

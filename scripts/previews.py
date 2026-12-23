@@ -67,12 +67,14 @@ STATES = [hub, signed_out]
 
 DAYS = [(31, 120), (0, 210), (64, 390), (88, 254), (47, 105), (0, 160), (12, 230),
         (119, 303), (81, 190), (31, 205), (90, 235), (240, 244), (118, 410), (22, 96)]
+# The month so far is the last four days, so every widget's totals agree.
+MONTH = {'claude': sum(c for c, _ in DAYS[-NOW.day:]), 'codex': sum(x for _, x in DAYS[-NOW.day:])}
 LEDGER = {
     'updatedAt': at(-1), 'todayUSD': sum(DAYS[-1]), 'yesterdayUSD': sum(DAYS[-2]),
-    'monthUSD': 1302.6, 'projectedUSD': 11240.0,
-    'sources': [{'provider': 'claude', 'usd': 402.1}, {'provider': 'codex', 'usd': 900.5}],
-    'devices': [{'name': 'studio', 'usd': 612.4, 'stale': False}, {'name': 'laptop', 'usd': 388.0, 'stale': False},
-                {'name': 'gpu-box', 'usd': 206.1, 'stale': False}, {'name': 'mini', 'usd': 96.1, 'stale': False},
+    'monthUSD': sum(MONTH.values()), 'projectedUSD': 11240.0,
+    'sources': [{'provider': name, 'usd': usd} for name, usd in MONTH.items()],
+    'devices': [{'name': 'studio', 'usd': 712.0, 'stale': False}, {'name': 'laptop', 'usd': 421.5, 'stale': False},
+                {'name': 'gpu-box', 'usd': 218.0, 'stale': False}, {'name': 'mini', 'usd': 103.5, 'stale': False},
                 {'name': 'vps', 'usd': 0.0, 'stale': False}],
     'machines': [{'name': 'gpu-box', 'online': True, 'cpu': 41, 'gpu': 63, 'memory': 48, 'watts': 312},
                  {'name': 'laptop', 'online': True, 'cpu': 18, 'gpu': 4, 'memory': 71, 'watts': 22},
@@ -89,8 +91,8 @@ DAILY = {'days': [(NOW - dt.timedelta(days=13 - i)).date().isoformat() for i in 
          'tokens': {'claude': [c * 635000 for c, _ in DAYS], 'codex': [x * 3130000 for _, x in DAYS]}}
 LEDGER['tokenDays'] = reader.ledger({'daily': DAILY})['tokenDays']
 LEDGER['usage'] = reader.provider_usage(
-    [{'source': 'claude', 'cost_usd': 402.1, 'tokens': 542500000},
-     {'source': 'codex', 'cost_usd': 900.5, 'tokens': 3263000000}],
+    [{'source': 'claude', 'cost_usd': MONTH['claude'], 'tokens': 542500000},
+     {'source': 'codex', 'cost_usd': MONTH['codex'], 'tokens': 3263000000}],
     DAILY)
 SNAPSHOT = {'accounts': ACCOUNTS, 'pace': reader.pace(ACCOUNTS + STATES, now=NOW.timestamp()),
             'spend': reader.spend_from(LEDGER),

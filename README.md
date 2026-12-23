@@ -40,15 +40,15 @@ There is no menu bar item and no dashboard window. Clicking a widget says whethe
 
 | Widget | Sizes | Source | Shows |
 |---|---|---|---|
-| **Limit Pace** | medium, large | T3 Code | For each account, whether each window runs out before it resets at the current pace. Medium shows each account's most urgent window. Large shows all windows. An account that can't be read stays listed with the reason. |
-| **Account Quotas** | large | T3 Code | All accounts: plan when T3 reports one, quota left, time to reset, and Codex reset credits. |
+| **Limit Pace** | medium, large | T3 Code | For each account, whether each window runs out before it resets at the current pace. Medium shows each account's most urgent window, with **+2** when two more also run out early. Large shows all windows. An account that can't be read stays listed with the reason. |
+| **Account Quotas** | large | T3 Code | All accounts: plan when T3 reports one, quota left, time to reset, and Codex reset credits. A symbol marks a window that is used up or runs out early. |
 | **Claude 1–3, Codex 1–2** | medium, large | T3 Code or a usage hub | One account per widget, in larger type, with pace. Large adds the clock time of each reset. |
 | **Antigravity · Gemini** | medium, large | T3 Code | Gemini 5-hour and weekly quotas for one pinned Google account (see [Configuration](#configuration)). |
 | **AI Spend** | small, medium | ComputAI | Total and per-provider costs at API list prices. Small shows today and this month. Medium adds yesterday. |
-| **14-Day Spend** | medium | ComputAI | Daily Claude, Codex, and Gemini spend (when Gemini has usage). |
+| **14-Day Spend** | medium | ComputAI | Daily spend by provider. |
 | **14-Day Tokens** | small, medium | ComputAI | Daily tokens by provider, cached input included, in the same stacked bars as 14-Day Spend. |
-| **Spend by Computer** | medium | ComputAI | This month's spend per computer. |
-| **Machines** | medium, large | ComputAI | Which machines are online, with CPU, GPU, memory and power. When they don't all fit, the busiest are shown and the rest are counted. |
+| **Spend by Machine** | medium | ComputAI | This month's spend per computer. |
+| **Machines** | medium, large | ComputAI | Which machines are online, with CPU, GPU, memory and power. Machines under load come first; when they don't all fit, the rest are counted. |
 
 <table>
   <tr>
@@ -64,7 +64,7 @@ There is no menu bar item and no dashboard window. Clicking a widget says whethe
     <td><img src="docs/previews/ai-tokens-medium.png" alt="14-Day Tokens, medium"><br><b>14-Day Tokens</b>: the same chart counting tokens instead of dollars.</td>
   </tr>
   <tr>
-    <td><img src="docs/previews/spend-by-computer-medium.png" alt="Spend by Computer, medium"><br><b>Spend by Computer</b>: this month per machine, from ComputAI's device ledger. A clock marks a computer that isn't reporting now.</td>
+    <td><img src="docs/previews/spend-by-computer-medium.png" alt="Spend by Machine, medium"><br><b>Spend by Machine</b>: this month per machine, from ComputAI's device ledger. A clock marks a computer that isn't reporting now.</td>
     <td><img src="docs/previews/machines-large.png" alt="Machines, large"><br><b>Machines</b>: online state and live load for each machine. CPU at 80% or above and memory at 90% or above get a warning.</td>
   </tr>
 </table>
@@ -91,7 +91,7 @@ The installer copies **T3 帳號額度 Widget.app** to `/Applications` and regis
 
 The spend and machine widgets need [ComputAI](https://github.com/Sean-Hawks/computai) at `~/.local/bin/computai`.
 
-- **14-Day Spend, 14-Day Tokens, Spend by Computer, Machines:** these read the ComputAI dashboard's `/api/state` on `127.0.0.1:8765`, so `computai --web` must be running. A launch agent can keep it running.
+- **14-Day Spend, 14-Day Tokens, Spend by Machine, Machines:** these read the ComputAI dashboard's `/api/state` on `127.0.0.1:8765`, so `computai --web` must be running. A launch agent can keep it running.
 - **AI Spend:** without the dashboard, the app runs the ComputAI CLI instead, at most once every 5 minutes, and keeps the last good result if a run fails. In that mode, AI Spend shows only the monthly breakdown by provider and today's total, and says how to get the rest.
 
 Every Claude home configured in T3, proxy accounts included, is passed to ComputAI, so all accounts on this Mac are counted. Other computers come from ComputAI's own `[machines]` settings.
@@ -125,7 +125,7 @@ flowchart LR
 
 ![A card filled in by a usage hub, and a card that cannot refresh and says why](docs/previews/account-states-medium.png)
 
-A quota more than 15 minutes old is greyed out, and the card says how old it is instead of forecasting from it. The widgets never assume a quota has reset. A window whose reset time has passed shows **due · updating** until fresh data arrives.
+A quota more than 15 minutes old is greyed out, and the card says how old it is instead of forecasting from it. The widgets never assume a quota has reset. A window whose reset time has passed shows a dash and **Reset time passed · waiting for data** until a new reading arrives.
 
 The app repairs what it can on its own:
 
@@ -140,7 +140,7 @@ When nothing can refresh an account, the card says what to do instead of a gener
 | Card says | Meaning | Fix |
 |---|---|---|
 | **Sign in again** · 需重新登入 | T3 reports this account as signed out, and no hub has it. | Sign in again for that account, e.g. `CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`. |
-| **Allow access** · 需允許用量存取 | T3 needs your permission to read this agent's limits. | T3 Code → **Settings → Providers** → the account → turn on **Usage access**. |
+| **Allow access** · 需授權用量 | T3 needs your permission to read this agent's limits. | T3 Code → **Settings → Providers** → the account → turn on **Usage access**. |
 | **Rate limited** · 查詢被限流 | The hub's last check was refused with HTTP 429. | Nothing. The hub retries on its own. |
 
 Accounts with one of these reasons don't trigger the automatic T3 refresh, because a refresh can't fix them.

@@ -45,9 +45,9 @@ struct Words {
     func callAsFunction(_ zh: String, _ en: String) -> String { english ? en : zh }
     func span(_ seconds: Double) -> String {
         let minutes = max(0, Int(seconds / 60))
-        if minutes >= 1440 { return english ? "\(minutes / 1440)d \(minutes % 1440 / 60)h" : "\(minutes / 1440)天\(minutes % 1440 / 60)時" }
-        if minutes >= 60 { return english ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes / 60)時\(minutes % 60)分" }
-        return english ? "\(minutes)m" : "\(minutes)分"
+        if minutes >= 1440 { return english ? "\(minutes / 1440)d \(minutes % 1440 / 60)h" : "\(minutes / 1440) 天 \(minutes % 1440 / 60) 小時" }
+        if minutes >= 60 { return english ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes / 60) 小時 \(minutes % 60) 分" }
+        return english ? "\(minutes)m" : "\(minutes) 分"
     }
     /// T3 window titles: Session, Weekly, Weekly · Fable.
     func window(_ title: String) -> String {
@@ -61,10 +61,10 @@ struct Words {
         let minutes = max(0, Int(seconds / 60))
         if minutes >= 1440 { return english ? "\(minutes / 1440)d" : "\(minutes / 1440) 天" }
         if minutes >= 60 { return english ? "\(minutes / 60)h" : "\(minutes / 60) 小時" }
-        return english ? "\(minutes)m" : "\(minutes) 分鐘"
+        return english ? "\(minutes)m" : "\(minutes) 分"
     }
-    /// span() for a narrow column: past ten hours, minutes no longer matter.
-    func shortSpan(_ seconds: Double) -> String { seconds >= 36000 && seconds < 86400 ? (english ? "\(Int(seconds / 3600))h" : "\(Int(seconds / 3600))小時") : span(seconds) }
+    /// span() for a narrow column. Chinese keeps one unit; English drops the minutes past ten hours.
+    func shortSpan(_ seconds: Double) -> String { english && !(36000..<86400).contains(seconds) ? span(seconds) : age(seconds) }
     /// The window name for a narrow column: 5-hour, Weekly, Fable.
     func shortWindow(_ title: String) -> String {
         let parts = title.components(separatedBy: " · ")
@@ -72,14 +72,14 @@ struct Words {
     }
     func until(_ raw: String?, from date: Date) -> String {
         guard let raw, let reset = ISO8601DateFormatter().date(from: raw) else { return self("未提供", "n/a") }
-        if reset.timeIntervalSince(date) < 60 { return self("已到期·待更新", "due · updating") }
+        if reset.timeIntervalSince(date) < 60 { return self("已過重置時間 · 等待新資料", "Reset time passed · waiting for data") }
         return span(reset.timeIntervalSince(date))
     }
     /// What to do about a quota that is old or missing, when the reader knows; otherwise the generic warning.
     func stale(_ reason: String?) -> String {
         switch reason {
         case "signedOut": self("需重新登入", "Sign in again")
-        case "usageAccess": self("需允許用量存取", "Allow access")
+        case "usageAccess": self("需授權用量", "Allow access")
         case "rateLimited": self("查詢被限流", "Rate limited")
         default: self("資料未更新", "Not updated")
         }
@@ -93,8 +93,25 @@ struct Words {
         default: self("請確認 T3 Code 正在執行，且已登入此帳號。", "Check that T3 Code is running and signed in to this account.")
         }
     }
+    /// Where to go, next to a warning that already says what is wrong.
+    func place(_ reason: String?) -> String {
+        switch reason {
+        case "signedOut": self("到 T3 Code 登入", "In T3 Code")
+        case "usageAccess": self("到 T3 Code 設定開啟", "In T3 Code settings")
+        case "rateLimited": self("會自動重試", "Retries on its own")
+        default: self("請確認 T3 Code 執行中", "Check T3 Code is running")
+        }
+    }
+    func clock(_ raw: String?) -> String {
+        guard let raw, let date = ISO8601DateFormatter().date(from: raw) else { return "" }
+        return date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale))
+    }
+    func updated(_ raw: String?) -> String { self("\(clock(raw)) 更新", "Updated \(clock(raw))") }
     var locale: Locale { Locale(identifier: english ? "en_US" : "zh_TW") }
-    func plan(_ plan: String?) -> String { (plan ?? self("方案未提供", "Plan unknown")).replacingOccurrences(of: " Subscription", with: "") }
+    func plan(_ plan: String?) -> String {
+        let name = (plan ?? self("方案未提供", "Plan unknown")).replacingOccurrences(of: " Subscription", with: "")
+        return name.count > 20 ? name.prefix(18).trimmingCharacters(in: .whitespaces) + "…" : name
+    }
 }
 
 struct Entry: TimelineEntry {
@@ -119,7 +136,7 @@ func dollars(_ value: Double) -> String { "$" + value.formatted(.number.precisio
 /// for color-blind readers; warnings use their own hues and always come with a symbol and words. Desktop
 /// widgets lose their color while another app is in front, so there each provider gets its own brightness.
 enum Ink: ShapeStyle {
-    case claude, codex, gemini, other, warn, bad, good, primary, secondary
+    case claude, codex, gemini, other, warn, bad, good, primary, secondary, old, accent
     init(provider: String) {
         switch provider {
         case "claude": self = .claude
@@ -135,7 +152,8 @@ enum Ink: ShapeStyle {
             case .codex: return .primary.opacity(0.6)
             case .gemini: return .primary.opacity(0.38)
             case .other: return .primary.opacity(0.2)
-            case .secondary: return .secondary
+            case .secondary: return .primary.opacity(0.7)
+            case .old: return .primary.opacity(0.5)
             default: return .primary
             }
         }
@@ -151,8 +169,10 @@ enum Ink: ShapeStyle {
         case .warn: return pick(0x8A5A00, 0xFFC247)
         case .bad: return pick(0xC4262E, 0xFF6B66)
         case .good: return pick(0x1E8E3E, 0x3CCB5F)
+        case .accent: return .accentColor
         case .primary: return .primary
-        case .secondary: return .secondary
+        case .secondary: return pick(0x5C5C61, 0xABABB0)
+        case .old: return pick(0x85858A, 0x8E8E93)
         }
     }
 }
@@ -173,6 +193,36 @@ extension Account {
     /// Old, or never read: its numbers can't be trusted to describe now.
     func needsUpdate(at date: Date) -> Bool { isStale(usage?.updatedAt, at: date) }
 }
+/// What the overviews say in their header: who is used up, who runs out first, and who isn't updating.
+struct Summary {
+    private static func cut(_ name: String) -> String { name.count > 12 ? name.prefix(11) + "…" : name }
+    let named: String, counts: String, level: Status.Level
+    init(_ entry: Entry) {
+        let t = entry.t
+        let old = entry.accounts.filter { $0.needsUpdate(at: entry.date) }.count
+        let live = entry.accounts.filter { !$0.needsUpdate(at: entry.date) }.compactMap { account in
+            entry.pace(account)?.windows.compactMap(\.runsOutIn).min().map { (name: Self.cut(shortName(account, in: entry.accounts)), out: $0) }
+        }
+        let used = live.filter { $0.out == 0 }, early = live.filter { $0.out > 0 }.sorted { $0.out < $1.out }
+        let usedCount = used.isEmpty ? nil : t("\(used.count) 個已用完", "\(used.count) used up")
+        let oldCount = old == 0 ? nil : t("\(old) 個未更新", "\(old) not updated")
+        named = [used.count == 1 ? t("\(used[0].name) 已用完", "\(used[0].name) used up") : usedCount,
+                 early.first.map { t("\($0.name) \(t.shortSpan($0.out))後用完", "\($0.name) out in \(t.shortSpan($0.out))") }, oldCount].compactMap { $0 }.joined(separator: " · ")
+        counts = [usedCount, early.isEmpty ? nil : t("\(early.count) 個會提早用完", "\(early.count) out early"), oldCount].compactMap { $0 }.joined(separator: " · ")
+        level = named.isEmpty ? .good : .warn
+    }
+}
+extension Entry {
+    func pace(_ account: Account) -> AccountPace? { pace.first { $0.id == account.id } }
+    var allOld: Bool { !accounts.isEmpty && accounts.allSatisfy { $0.needsUpdate(at: date) } }
+    var newestCheck: String? { accounts.compactMap { $0.usage?.updatedAt }.max() }
+}
+/// Header of an overview whose every account is old: the age and what to check.
+func oldSummary(_ entry: Entry) -> String? {
+    guard entry.allOld, let seconds = age(entry.newestCheck, at: entry.date) else { return nil }
+    return entry.t("\(entry.t.age(seconds))前 · 請確認 T3 Code 執行中", "\(entry.t.age(seconds)) old · check T3 Code")
+}
+
 /// Why an account needs attention: the reason if known, otherwise how old its numbers are.
 func attention(_ account: Account, at date: Date, t: Words) -> String {
     if account.staleReason == nil, let seconds = age(account.usage?.updatedAt, at: date) { return t("\(t.age(seconds))前", "\(t.age(seconds)) old") }
@@ -222,6 +272,8 @@ struct WidgetHeader: View {
     let title: String
     let source: String
     var trailing: String = ""
+    /// Said instead when trailing doesn't fit.
+    var short: String?
     var level: Status.Level = .plain
     var updatedAt: String?
     let date: Date
@@ -229,13 +281,16 @@ struct WidgetHeader: View {
     var s: CGFloat = 1
     var body: some View {
         // Leave the source out rather than cut it short.
-        ViewThatFits(in: .horizontal) { line(showSource: true); line(showSource: false) }
+        ViewThatFits(in: .horizontal) {
+            line(trailing, showSource: true); line(trailing, showSource: false)
+            line(short ?? trailing, showSource: true); line(short ?? trailing, showSource: false)
+        }
             .padding(.bottom, 2 * s).accessibilityElement(children: .combine)
     }
-    private func line(showSource: Bool) -> some View {
+    private func line(_ trailing: String, showSource: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6 * s) {
             Text(title).font(.system(size: 14 * s, weight: .bold)).layoutPriority(2)
-            if showSource && !source.isEmpty { Text(source).foregroundStyle(.secondary) }
+            if showSource && !source.isEmpty { Text(source).foregroundStyle(Ink.secondary) }
             Spacer(minLength: 4)
             Group {
                 if let old = age(updatedAt, at: date), old > 900 {
@@ -255,8 +310,8 @@ struct MarkLegend: View {
     var body: some View {
         HStack(spacing: 5 * s) {
             Capsule().fill(Color.primary).frame(width: 2, height: 9 * s)
-            Text(t("時間剩餘比例。額度條比它短，就是用得比時間快。", "Time left. A bar that stops short of it is being used too fast."))
-        }.font(.system(size: 10 * s)).foregroundStyle(.secondary).lineLimit(1)
+            Text(t("額度條不到這個標記，就是用得太快", "Bar short of this mark: using too fast"))
+        }.font(.system(size: 10 * s)).foregroundStyle(Ink.secondary).lineLimit(1)
     }
 }
 
@@ -271,7 +326,7 @@ struct Notice: View {
                 if level == .warn { Image(systemName: "exclamationmark.triangle.fill").imageScale(.small) }
                 Text(title).fixedSize(horizontal: false, vertical: true)
             }.font(.system(size: 13, weight: .semibold)).foregroundStyle(level == .warn ? Ink.warn : .primary)
-            Text(detail).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(detail).font(.system(size: 12)).foregroundStyle(Ink.secondary).fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).accessibilityElement(children: .combine)
     }
 }
@@ -282,11 +337,14 @@ struct QuotaBar: View {
     let left: Double
     let ink: Ink
     var timeLeft: Double?
+    /// Grey: the reading is too old to act on.
     var old = false
+    @Environment(\.widgetRenderingMode) private var mode
     var body: some View {
+        let fill: Ink = old ? .old : left < 15 ? .bad : mode == .fullColor ? ink : .primary
         GeometryReader { g in
             Capsule().fill(Color.primary.opacity(0.14))
-            if left > 0 { Capsule().fill(left < 15 ? .bad : ink).frame(width: max(g.size.height, g.size.width * left / 100)).opacity(old ? 0.5 : 1) }
+            if left > 0 { Capsule().fill(fill).frame(width: max(g.size.height, g.size.width * left / 100)) }
             if let timeLeft {
                 Capsule().fill(Color.primary).frame(width: 2, height: g.size.height + 4)
                     .offset(x: min(g.size.width - 2, max(0, g.size.width * timeLeft / 100 - 1)), y: -2)
@@ -315,17 +373,17 @@ struct AccountBlock<Rows: View>: View {
     @ViewBuilder let rows: Rows
     var body: some View {
         let old = account.needsUpdate(at: entry.date)
-        HStack(alignment: .top, spacing: 10 * s) {
+        HStack(alignment: .top, spacing: 8 * s) {
             VStack(alignment: .leading, spacing: 2 * s) {
                 AccountName(account: account, name: shortName(account, in: entry.accounts), s: s).font(.system(size: 12 * s))
                 Group {
-                    if old { Status(text: attention(account, at: entry.date, t: entry.t), level: .warn) }
-                    else { Text(account.plan == nil ? providerName(account.provider) : entry.t.plan(account.plan)).foregroundStyle(.secondary).lineLimit(1) }
+                    if old && !(entry.allOld && account.staleReason == nil && account.usage != nil) { Status(text: attention(account, at: entry.date, t: entry.t), level: .warn) }
+                    else { Text(account.plan == nil ? providerName(account.provider) : entry.t.plan(account.plan)).foregroundStyle(Ink.secondary).lineLimit(1) }
                 }.font(.system(size: 10 * s))
-            }.frame(width: 90 * s, alignment: .leading)
+            }.frame(width: 88 * s, alignment: .leading)
             VStack(alignment: .leading, spacing: 3 * s) {
-                if account.usage == nil {
-                    Text(entry.t.fix(account.staleReason)).font(.system(size: 10 * s)).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                if account.usage == nil || (old && account.usage?.usageRows.allSatisfy { isDue($0, at: entry.date) } == true) {
+                    Text(entry.t.fix(account.staleReason)).font(.system(size: 10 * s)).foregroundStyle(Ink.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 } else { rows }
             }.font(.system(size: 11 * s)).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -339,13 +397,11 @@ struct Tile: View {
     }
     func layout(_ s: CGFloat) -> some View {
         let t = entry.t
-        let old = entry.accounts.filter { $0.needsUpdate(at: entry.date) }.count
-        let allOld = old > 0 && old == entry.accounts.count
+        let summary = Summary(entry), stale = oldSummary(entry)
         return VStack(alignment: .leading, spacing: 7 * s) {
-            WidgetHeader(title: t("帳號額度", "Account Quotas"), source: entry.accounts.isEmpty ? "" : t("剩餘 % · 重置倒數", "% left · resets in"),
-                         trailing: old > 0 ? t("\(old) 個帳號未更新", "\(old) not updated") : "",
-                         level: old > 0 ? .warn : .plain,
-                         updatedAt: allOld ? entry.accounts.compactMap { $0.usage?.updatedAt }.max() : nil, date: entry.date, t: t, s: s)
+            WidgetHeader(title: t("帳號額度", "Account Quotas"), source: entry.accounts.isEmpty ? "" : t("剩餘 %", "% left"),
+                         trailing: entry.accounts.isEmpty ? "" : stale ?? (summary.named.isEmpty ? t("都夠用到重置", "All on track") : summary.named), short: stale ?? summary.counts,
+                         level: entry.accounts.isEmpty ? .plain : summary.level, date: entry.date, t: t, s: s)
             if entry.accounts.isEmpty { NoAccounts(t: t) }
             ForEach(entry.accounts) { account in
                 if account.id != entry.accounts.first?.id { Divider() }
@@ -353,34 +409,40 @@ struct Tile: View {
                     ForEach(Array((account.usage?.usageRows ?? []).enumerated()), id: \.offset) { _, row in
                         let due = isDue(row, at: entry.date)
                         let old = due || account.needsUpdate(at: entry.date)
+                        let out = old ? nil : entry.pace(account)?.windows.first { $0.title == row.title }?.runsOutIn
                         HStack(spacing: 6 * s) {
-                            Text(t.shortWindow(row.title)).lineLimit(1).frame(width: 42 * s, alignment: .leading)
-                            QuotaBar(left: row.percentLeft, ink: Ink(provider: account.provider), old: old).frame(height: 5 * s)
-                            Text(percent(row.percentLeft)).fontWeight(.semibold).foregroundStyle(old ? Ink.secondary : row.percentLeft < 15 ? .bad : .primary)
-                                .monospacedDigit().lineLimit(1).frame(width: 34 * s, alignment: .trailing)
-                            Text(due ? t("待更新", "updating") : t.until(row.window.resetsAt, from: entry.date)).monospacedDigit()
-                                .foregroundStyle(.secondary).lineLimit(1).frame(width: 52 * s, alignment: .trailing)
+                            Text(t.shortWindow(row.title)).lineLimit(1).frame(width: 44 * s, alignment: .leading)
+                            QuotaBar(left: due ? 0 : row.percentLeft, ink: Ink(provider: account.provider), old: old).frame(height: 5 * s)
+                            HStack(spacing: 3 * s) {
+                                if let out { Image(systemName: out == 0 ? "xmark.octagon.fill" : "exclamationmark.triangle.fill").imageScale(.small).foregroundStyle(out == 0 ? Ink.bad : .warn) }
+                                Text(due ? "–" : percent(row.percentLeft)).fontWeight(.semibold).foregroundStyle(old ? Ink.secondary : row.percentLeft < 15 ? .bad : .primary).monospacedDigit()
+                            }.lineLimit(1).frame(width: 46 * s, alignment: .trailing)
+                            HStack(spacing: 3 * s) {
+                                if !due { Image(systemName: "arrow.clockwise").font(.system(size: 8 * s, weight: .semibold)) }
+                                Text(due ? t("待更新", "waiting") : t.until(row.window.resetsAt, from: entry.date)).monospacedDigit()
+                            }.foregroundStyle(Ink.secondary).lineLimit(1).frame(width: (t.english ? 60 : 84) * s, alignment: .trailing)
                         }
                         .foregroundStyle(old ? Ink.secondary : .primary)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(t("\(t.window(row.title)) 剩 \(percent(row.percentLeft))，\(t.until(row.window.resetsAt, from: entry.date)) 後重置",
-                                              "\(t.window(row.title)) \(percent(row.percentLeft)) left, resets in \(t.until(row.window.resetsAt, from: entry.date))"))
+                        .accessibilityLabel(due ? "\(t.window(row.title)) \(t.until(row.window.resetsAt, from: entry.date))" :
+                                                t("\(t.window(row.title)) 剩 \(percent(row.percentLeft))，\(t.until(row.window.resetsAt, from: entry.date))後重置",
+                                                  "\(t.window(row.title)) \(percent(row.percentLeft)) left, resets in \(t.until(row.window.resetsAt, from: entry.date))"))
                     }
                     if let credits = creditText(account, at: entry.date, t: t) {
-                        Text(credits).font(.system(size: 10 * s)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(credits).font(.system(size: 10 * s)).foregroundStyle(Ink.secondary).lineLimit(1)
                     }
                 }
             }
             Spacer(minLength: 0)
             if let spend = entry.spend {
                 HStack(spacing: 6 * s) {
-                    Text(t("AI 花費", "AI spend")).foregroundStyle(.secondary)
+                    Text(t("API 等值", "API value")).foregroundStyle(Ink.secondary)
                     Text(t("今日 \(dollars(spend.todayUSD))", "Today \(dollars(spend.todayUSD))")).fontWeight(.semibold)
                     Text(t("本月 \(dollars(spend.monthUSD))", "Month \(dollars(spend.monthUSD))")).fontWeight(.semibold)
                     Spacer(minLength: 0)
                     if let old = age(spend.updatedAt, at: entry.date), old > 900 { Status(text: t("\(t.age(old))前", "\(t.age(old)) old"), level: .warn) }
                     else if spend.unpricedModels > 0 { Status(text: t("部分未計價", "Some unpriced"), level: .warn) }
-                    else if spend.devices > 1 { Text(t("\(spend.devices) 台電腦", "\(spend.devices) computers")).foregroundStyle(.secondary) }
+                    else if !entry.allOld { Text(t.updated(entry.newestCheck)).foregroundStyle(Ink.secondary) }
                 }.font(.system(size: 10 * s)).monospacedDigit().lineLimit(1)
             }
         }
@@ -438,72 +500,74 @@ struct SingleTile: View {
         let t = entry.t
         let large = family == .systemLarge
         let old = account.usage != nil && account.needsUpdate(at: entry.date)
+        let expired = old && account.usage?.usageRows.allSatisfy { isDue($0, at: entry.date) } == true
         let plan = account.plan.map { t.plan($0) }
         let details = account.usage?.source == "hub" ? [plan, "CLI Proxy"] : [plan]
-        return VStack(alignment: .leading, spacing: (large ? 14 : account.usage?.usageRows.count == 2 ? 15 : 9) * s) {
+        return VStack(alignment: .leading, spacing: (large ? 14 : account.usage?.usageRows.count == 2 ? 17 : 8) * s) {
             HStack(alignment: .firstTextBaseline, spacing: 6 * s) {
                 RoundedRectangle(cornerRadius: 2).fill(Ink(provider: account.provider)).frame(width: 5 * s, height: 13 * s)
                 Text(providerName(account.provider)).font(.system(size: (large ? 18 : 15) * s, weight: .bold)).layoutPriority(2)
-                Text(account.label).font(.system(size: 11 * s)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Text(account.label).font(.system(size: 11 * s)).foregroundStyle(Ink.secondary).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
                 Group {
                     if old, let seconds = age(account.usage?.updatedAt, at: entry.date) {
-                        Status(text: t("\(t.stale(account.staleReason)) · \(t.age(seconds))前", "\(t.stale(account.staleReason)) · \(t.age(seconds)) old"), level: .warn)
+                        if expired { Text(t("\(t.age(seconds))前的資料", "Last read \(t.age(seconds)) ago")).foregroundStyle(Ink.secondary) }
+                        else { Status(text: t("\(t.stale(account.staleReason)) · \(t.age(seconds))前", "\(t.stale(account.staleReason)) · \(t.age(seconds)) old"), level: .warn) }
                     } else {
-                        Text(details.compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary).lineLimit(1)
+                        Text(details.compactMap { $0 }.joined(separator: " · ")).foregroundStyle(Ink.secondary).lineLimit(1)
                     }
                 }.font(.system(size: 11 * s)).layoutPriority(1)
             }.accessibilityElement(children: .combine)
-            if let usage = account.usage {
+            if let usage = account.usage, !expired {
                 let roomy = large || usage.usageRows.count == 1
                 ForEach(Array(usage.usageRows.enumerated()), id: \.offset) { index, row in
                     if large && index > 0 { Spacer(minLength: 0).frame(maxHeight: 28 * s) }
-                    window(row, account, old, roomy, s)
+                    window(row, account, old, roomy, !large ? 1 : usage.usageRows.count == 1 ? 1.8 : usage.usageRows.count == 2 ? 1.3 : 1, s)
                 }
                 if let credits = creditText(account, at: entry.date, t: t) {
-                    Label(credits, systemImage: "arrow.counterclockwise.circle").font(.system(size: (large ? 12 : 11) * s)).foregroundStyle(.secondary).lineLimit(1)
+                    Label(credits, systemImage: "arrow.counterclockwise.circle").font(.system(size: (large ? 12 : 11) * s)).foregroundStyle(Ink.secondary).lineLimit(1)
                 }
                 if large { Spacer(minLength: 0) }
                 if large && !old && entry.pace != nil { MarkLegend(t: t, s: s) }
-                if large && old { Text(t.fix(account.staleReason)).font(.system(size: 12 * s)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if large && old { Text(t.fix(account.staleReason)).font(.system(size: 12 * s)).foregroundStyle(Ink.secondary).fixedSize(horizontal: false, vertical: true) }
                 if !large { Spacer(minLength: 0) }
             } else {
-                Notice(title: account.staleReason == nil ? t("尚無額度資料", "No quota read yet") : t.stale(account.staleReason),
+                Notice(title: account.staleReason == nil ? (expired ? t("資料未更新", "Not updated") : t("尚無額度資料", "No quota read yet")) : t.stale(account.staleReason),
                        detail: t.fix(account.staleReason), level: account.staleReason == nil ? .plain : .warn)
             }
         }
     }
     /// One quota window. With room, the time details move under the bar and the reset gets its clock time.
-    func window(_ row: Quota, _ account: Account, _ old: Bool, _ roomy: Bool, _ s: CGFloat) -> some View {
+    func window(_ row: Quota, _ account: Account, _ old: Bool, _ roomy: Bool, _ k: CGFloat, _ s: CGFloat) -> some View {
         let t = entry.t
         let due = isDue(row, at: entry.date)
         let pace = old || due ? nil : entry.pace?.windows.first { $0.title == row.title }
         let resets = t.until(row.window.resetsAt, from: entry.date)
         let status = Group {
-            if let pace { PaceStatus(window: pace, t: t) }
+            if let pace { PaceStatus(window: pace, t: t, compact: !roomy) }
             else { Status(text: due ? resets : t("\(resets)後重置", "Resets in \(resets)")) }
-        }.font(.system(size: (roomy ? 12 : 11) * s))
-        return VStack(alignment: .leading, spacing: (roomy ? 7 : 5) * s) {
+        }.font(.system(size: (roomy ? 12 * k.squareRoot() : 11) * s))
+        return VStack(alignment: .leading, spacing: (roomy ? 7 * k : 5) * s) {
             HStack(alignment: .firstTextBaseline, spacing: 8 * s) {
-                Text(t.window(row.title)).font(.system(size: (roomy ? 14 : 12) * s, weight: .medium)).foregroundStyle(old || due ? Ink.secondary : .primary)
+                Text(t.window(row.title)).font(.system(size: (roomy ? 14 * k.squareRoot() : 12) * s, weight: .medium)).foregroundStyle(old || due ? Ink.secondary : .primary)
                 Spacer(minLength: 4)
                 if !roomy { status }
                 HStack(alignment: .firstTextBaseline, spacing: 3 * s) {
-                    let word = Text(t("剩", "left")).font(.system(size: (roomy ? 12 : 11) * s)).foregroundStyle(.secondary)
+                    let word = Text(due ? "" : t("剩", "left")).font(.system(size: (roomy ? 12 : 11) * s)).foregroundStyle(Ink.secondary)
                     if !t.english { word }
-                    Text(percent(row.percentLeft)).font(.system(size: (roomy ? 28 : 15) * s, weight: .semibold)).monospacedDigit()
+                    Text(due ? "–" : percent(row.percentLeft)).font(.system(size: (roomy ? 28 * k : 16) * s, weight: .semibold)).monospacedDigit()
                         .foregroundStyle(old || due ? Ink.secondary : row.percentLeft < 15 ? .bad : .primary)
                     if t.english { word }
                 }
             }.lineLimit(1)
-            QuotaBar(left: row.percentLeft, ink: Ink(provider: account.provider), timeLeft: pace.map { 100 - $0.elapsedPercent }, old: old || due)
-                .frame(height: (roomy ? 10 : 6) * s)
+            QuotaBar(left: due ? 0 : row.percentLeft, ink: Ink(provider: account.provider), timeLeft: pace.map { 100 - $0.elapsedPercent }, old: old || due)
+                .frame(height: (roomy ? 10 * k.squareRoot() : 7) * s)
             if roomy {
                 HStack(spacing: 8) {
                     status
                     Spacer(minLength: 0)
                     if !due, let raw = row.window.resetsAt, let reset = ISO8601DateFormatter().date(from: raw) {
-                        Text(reset, format: .dateTime.weekday().hour().minute()).font(.system(size: 12 * s)).foregroundStyle(.secondary)
+                        Text(reset, format: .dateTime.weekday().hour().minute()).font(.system(size: 12 * k.squareRoot() * s)).foregroundStyle(Ink.secondary)
                             .environment(\.locale, t.locale)
                     }
                 }.lineLimit(1)
@@ -538,8 +602,8 @@ struct UsageTile: View {
         // Without the dashboard, ComputAI's CLI gives no daily split; leave the column out instead of dashes.
         let yesterday = !small && entry.ledger?.yesterdayUSD != nil
         return VStack(alignment: .leading, spacing: 4 * s) {
-            WidgetHeader(title: t("AI 花費", "AI Spend"), source: small ? "" : "ComputAI",
-                         trailing: small || entry.spend == nil ? "" : t("以 API 價格換算 · 美元", "At API prices · USD"),
+            WidgetHeader(title: t("AI 花費", "AI Spend"), source: small || entry.spend == nil ? "" : t("以 API 價格換算 · 美元", "at API prices · USD"),
+                         trailing: small || entry.spend == nil ? "" : t.updated(entry.spend?.updatedAt),
                          updatedAt: entry.spend?.updatedAt, date: entry.date, t: t, s: s)
             if let spend = entry.spend {
                 Spacer(minLength: 0)
@@ -549,13 +613,13 @@ struct UsageTile: View {
                         Text(t("今日", "Today"))
                         if yesterday { Text(t("昨日", "Yesterday")) }
                         Text(small ? t("本月", "Month") : t("本月", "This month"))
-                    }.font(.system(size: 10 * s)).foregroundStyle(.secondary)
+                    }.font(.system(size: 10 * s)).foregroundStyle(Ink.secondary)
                     GridRow {
                         Text(t("合計", "Total"))
                         amount(spend.todayUSD)
                         if yesterday { amount(entry.ledger?.yesterdayUSD) }
                         amount(spend.monthUSD)
-                    }.font(.system(size: (small ? 13 : 16) * s, weight: .bold))
+                    }.font(.system(size: (small ? (spend.monthUSD >= 10000 ? 11 : 13) : 16) * s, weight: .bold))
                     ForEach(usage) { item in
                         GridRow {
                             HStack(spacing: 5 * s) {
@@ -567,7 +631,7 @@ struct UsageTile: View {
                             amount(item.month.usd)
                         }.font(.system(size: (small ? 11 : 12) * s))
                     }
-                }.monospacedDigit().lineLimit(1)
+                }.monospacedDigit().lineLimit(1).foregroundStyle(isStale(spend.updatedAt, at: entry.date) ? Ink.secondary : .primary)
                 Spacer(minLength: 0)
                 footer(spend, t).font(.system(size: 10 * s)).lineLimit(1)
             } else {
@@ -581,14 +645,11 @@ struct UsageTile: View {
             Status(text: small ? t("\(spend.unpricedModels) 個模型未計價", "\(spend.unpricedModels) unpriced")
                                : t("\(spend.unpricedModels) 個模型沒有價格，未計入", "\(spend.unpricedModels) model\(spend.unpricedModels == 1 ? "" : "s") without a price, not counted"), level: .warn)
         } else if small {
-            Text(t("API 價格 · 美元", "API prices · USD")).foregroundStyle(.secondary)
+            Text(t("API 價格 · 美元", "API prices · USD")).foregroundStyle(Ink.secondary)
         } else if entry.ledger == nil {
-            Text(t("執行 computai --web 可看每日明細", "Run computai --web for the daily split")).foregroundStyle(.secondary)
-        } else if let date = ISO8601DateFormatter().date(from: spend.updatedAt) {
-            let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: t.locale))
-            let updated = t("\(time) 更新", "Updated \(time)")
-            Text(spend.devices > 1 ? t("\(spend.devices) 台電腦 · \(updated)", "\(spend.devices) computers · \(updated)") : updated)
-                .foregroundStyle(.secondary)
+            Text(t("執行 computai --web 可看每日明細", "Run computai --web for the daily split")).foregroundStyle(Ink.secondary)
+        } else {
+            Text(t("\(spend.devices) 台機器 · 來源 ComputAI", "\(spend.devices) machine\(spend.devices == 1 ? "" : "s") · from ComputAI")).foregroundStyle(Ink.secondary)
         }
     }
 

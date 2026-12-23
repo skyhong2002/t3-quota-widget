@@ -8,6 +8,7 @@ Each job is one widget at one size, in one state, language and appearance. The t
 data, clock and canvas, so the images can be compared one to one. Nothing here reads local accounts.
 """
 import copy
+import datetime as dt
 import hashlib
 import json
 from pathlib import Path
@@ -27,6 +28,9 @@ NARROW = {'small': (155, 155), 'medium': (329, 155), 'large': (329, 345)}
 def aged(value, minutes, reason=None, source=None):
     value = copy.deepcopy(value)
     value['usage']['updatedAt'] = at(-minutes)
+    for quota in value['usage']['usageRows']:   # the reset times were read back then too
+        reset = dt.datetime.fromisoformat(quota['window']['resetsAt'].replace('Z', '+00:00')) - dt.timedelta(minutes=minutes)
+        quota['window']['resetsAt'] = reset.isoformat().replace('+00:00', 'Z')
     if reason:
         value['staleReason'] = reason
     if source:
@@ -74,18 +78,19 @@ def with_gemini():
         day['gemini'] = [0, 12, 0, 31, 8, 0, 44, 20, 0, 16, 38, 9, 27, 6][index]
     for index, day in enumerate(value['tokenDays']):
         day['gemini'] = value['days'][index]['gemini'] * 2_400_000
-    money = lambda today, yesterday, month: {'today': {'usd': today}, 'yesterday': {'usd': yesterday}, 'month': {'usd': month}}
-    value['usage'] = value['usage'] + [{'provider': 'gemini', **money(6.0, 27.0, 88.4)}]
-    value['usage'][0] = {'provider': 'total', **money(124.0, 555.0, 1391.0)}
-    value.update(todayUSD=124.0, yesterdayUSD=555.0, monthUSD=1391.0)
+    gemini = {'today': 6.0, 'yesterday': 27.0, 'month': 80.0}
+    value['usage'][0] = {'provider': 'total', **{period: {'usd': value['usage'][0][period]['usd'] + usd} for period, usd in gemini.items()}}
+    value['usage'].append({'provider': 'gemini', **{period: {'usd': usd} for period, usd in gemini.items()}})
+    value.update({key: value['usage'][0][period]['usd'] for key, period in (('todayUSD', 'today'), ('yesterdayUSD', 'yesterday'), ('monthUSD', 'month'))})
+    value['devices'][0]['usd'] += gemini['month']
     return value
 
 
 def busy():
     """More machines and computers than fit, some hot, some offline, and prices missing."""
     value = with_gemini()
-    names = ['studio', 'laptop', 'gpu-box', 'mini', 'render-node-with-a-long-name', 'vps', 'nas']
-    value['devices'] = [{'name': name, 'usd': usd, 'stale': name in ('laptop', 'vps')}
+    names = ['studio', 'old-desktop', 'gpu-box', 'mini', 'render-node-with-a-long-name', 'vps', 'nas']
+    value['devices'] = [{'name': name, 'usd': usd, 'stale': name == 'old-desktop'}
                         for name, usd in zip(names, (6120.4, 3880.0, 2060.1, 961.0, 212.5, 38.0, 0.0))]
     value['machines'] = [
         {'name': 'gpu-box', 'online': True, 'cpu': 97, 'gpu': 100, 'memory': 94, 'watts': 1312},
@@ -94,11 +99,13 @@ def busy():
         {'name': 'lab-%d' % n, 'online': n != 2, 'cpu': 0 if n == 2 else 11 * n, 'gpu': None, 'memory': None if n == 2 else 30 + n, 'watts': None}
         for n in range(1, 6)]
     value['usage'] = [{'provider': name, 'today': {'usd': a}, 'yesterday': {'usd': b}, 'month': {'usd': c}} for name, a, b, c in (
-        ('total', 1284.5, 2200.75, 13272.0), ('claude', 640.2, 1100.0, 6120.0), ('codex', 600.3, 1010.75, 6050.0),
+        ('total', 1284.5, 2210.75, 13272.0), ('claude', 640.2, 1100.0, 6120.0), ('codex', 600.3, 1010.75, 6050.0),
         ('gemini', 41.0, 90.0, 980.0), ('other', 3.0, 10.0, 122.0))]
-    value['days'][-2].update(claude=1100.0, codex=1010.75, gemini=90.0)
-    value['days'][-1].update(claude=640.2, codex=600.3, gemini=41.0)
-    value.update(todayUSD=1284.5, yesterdayUSD=2200.75, monthUSD=13272.0, unpricedModels=2)
+    for day in value['days'][:-4]:
+        day.update({name: day[name] * 8 for name in ('claude', 'codex', 'gemini')})
+    for index, spent in enumerate(((2100.0, 2200.0, 400.0, 50.0), (2279.8, 2238.95, 449.0, 59.0), (1100.0, 1010.75, 90.0, 10.0), (640.2, 600.3, 41.0, 3.0))):
+        value['days'][index - 4].update(zip(('claude', 'codex', 'gemini', 'other'), spent))
+    value.update(todayUSD=1284.5, yesterdayUSD=2210.75, monthUSD=13272.0, unpricedModels=2)
     return value
 
 
@@ -114,8 +121,8 @@ def snapshot(accounts, details=None, spend=None):
 
 OLD_LEDGER = with_gemini()
 OLD_LEDGER['updatedAt'] = at(-200)
-CLI = {'todayUSD': 118.0, 'monthUSD': 1302.6, 'devices': 5, 'unpricedModels': 0, 'updatedAt': at(-3),
-       'usage': reader.provider_usage([{'source': 'claude', 'cost_usd': 402.1, 'tokens': 1}, {'source': 'codex', 'cost_usd': 900.5, 'tokens': 1}])}
+CLI = {'todayUSD': 118.0, 'monthUSD': 1455.0, 'devices': 5, 'unpricedModels': 0, 'updatedAt': at(-3),
+       'usage': reader.provider_usage([{'source': 'claude', 'cost_usd': 470.0, 'tokens': 1}, {'source': 'codex', 'cost_usd': 985.0, 'tokens': 1}])}
 IDLE = ledger(todayUSD=0, yesterdayUSD=0, monthUSD=0, devices=[{'name': 'laptop', 'usd': 0.0, 'stale': False}],
               machines=[{'name': 'laptop', 'online': True, 'cpu': 3, 'gpu': None, 'memory': 41, 'watts': None}])
 for series in (IDLE['days'], IDLE['tokenDays']):
