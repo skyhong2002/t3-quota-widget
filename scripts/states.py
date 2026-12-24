@@ -61,7 +61,7 @@ FRESH = account('claude', 'personal@example.com', 'Claude Max Subscription',
 DUE = account('claude', 'personal@example.com', 'Claude Max Subscription',
               [row('five_hour', 'Session', 74, -6, 300), row('seven_day', 'Weekly', 29, 4560, WEEK)])
 OFF = aged(WORK, 3 * 1440, 'turnedOff')
-TWINS = [account('claude', 'sky@' + domain, 'Claude Max Subscription', [row('five_hour', 'Session', used, 130, 300), row('seven_day', 'Weekly', 29, 4560, WEEK)])
+TWINS = [account('claude', 'alex@' + domain, 'Claude Max Subscription', [row('five_hour', 'Session', used, 130, 300), row('seven_day', 'Weekly', 29, 4560, WEEK)])
          for domain, used in (('example.com', 88), ('example.org', 20))]
 # Read a few minutes ago, but its only window has reset since; and read long ago, likewise.
 RESET = account('codex', 'primary@example.com', 'ChatGPT Pro 20x Subscription', [row('primary', 'Weekly', 61, -5, WEEK)])
