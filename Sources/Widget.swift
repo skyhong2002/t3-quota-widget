@@ -534,7 +534,7 @@ struct AccountBlock<Rows: View>: View {
                 } else {
                     rows
                     if account.staleReason != nil && account.needsPerson(at: entry.date) {
-                        Text(entry.t.step(account.staleReason)).font(.system(size: 10 * s)).lineLimit(1)
+                        Text(entry.t.task(account.staleReason)).font(.system(size: 10 * s)).lineLimit(1)
                     }
                 }
             }.font(.system(size: 11 * s)).frame(maxWidth: .infinity, alignment: .leading)
