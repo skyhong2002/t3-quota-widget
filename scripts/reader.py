@@ -103,6 +103,7 @@ def account(source, settings, hub=()):
     pin = provider + '/t3:' + hashlib.sha256((source + ':' + expected).encode()).hexdigest()
     result = {'id': pin, 'provider': provider, 'label': config['displayName']}
     if not config.get('enabled'):
+        result['staleReason'] = 'turnedOff'   # on purpose, so neither a refresh nor the person has to fix it
         return result
     try:
         data = json.loads((CACHE / (source + '.json')).read_text())

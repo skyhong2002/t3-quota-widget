@@ -198,6 +198,13 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual((spent['runsOutIn'], spent['percentLeft']), (0, 0))
         self.assertIsNone(fresh['runsOutIn'])                                        # too early in the window to project
         self.assertEqual(a['worst'], 2)
+    def test_an_account_turned_off_in_t3_is_explained_and_never_refreshed(self):
+        settings = {'providerInstances': {'claudeAgent': {'driver': 'claudeAgent', 'enabled': False, 'displayName': 'off@example.test'}}}
+        account = r.account('claudeAgent', settings)
+        self.assertEqual(account['staleReason'], 'turnedOff')
+        fresh = {'usage': {'updatedAt': r.utc(10000)}}
+        self.assertFalse(r.should_nudge([fresh, dict(account, usage={'updatedAt': r.utc(0)})], now=10000))
+
     def test_nudge_only_when_t3_stopped_and_not_asked_recently(self):
         with tempfile.TemporaryDirectory() as directory:
             old = r.NUDGE_STATE; r.NUDGE_STATE = pathlib.Path(directory)/'nudge.json'

@@ -144,6 +144,7 @@ When nothing can refresh an account, the card says what to do instead of a gener
 | **Signed out** · 已登出 | T3 reports this account as signed out, and no hub has it. | Sign in again for that account, e.g. `CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`. |
 | **No access** · 無讀取權限 | T3 needs your permission to read this agent's limits. | T3 Code → **Settings → Providers** → the account → turn on **Usage access**. |
 | **Check refused** · 查詢被拒 | The hub's last check was refused with HTTP 429. | Nothing. The hub retries on its own. |
+| **Turned off** · 已停用 | This account is turned off in T3 Code. | Nothing, or turn it back on in T3 Code → **Settings → Providers**. |
 
 Accounts with one of these reasons don't trigger the automatic T3 refresh, because a refresh can't fix them.
 

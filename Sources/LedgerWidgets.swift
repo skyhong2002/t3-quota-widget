@@ -303,11 +303,14 @@ struct PaceTile: View {
             let rest = (account.usage?.usageRows ?? []).filter { quota in !late.contains { $0.title == quota.title } }
             VStack(alignment: .leading, spacing: 3 * s) {
                 HStack(alignment: .firstTextBaseline, spacing: 6 * s) {
-                    AccountName(account: account, name: account.label.components(separatedBy: "@")[0], s: s).font(.system(size: 13 * s))
+                    AccountName(account: account, name: hasTwin(account, in: entry.accounts) ? account.label : account.label.components(separatedBy: "@")[0], s: s).font(.system(size: 13 * s))
                     Text(account.plan.map { t.plan($0) } ?? providerName(account.provider)).foregroundStyle(Ink.secondary).lineLimit(1)
                     Spacer(minLength: 4)
                     if old && !entry.allOld { attention(account, at: entry.date, t: t).layoutPriority(1) }
-                    else if late.isEmpty && !old { Status(text: t("夠用", "On track"), level: .good).layoutPriority(1) }
+                    else if late.isEmpty && !old {
+                        // Every window has reset since it was read: nothing to project from yet.
+                        (entry.pace(account) == nil ? Status(text: t("等待新資料", "Waiting")) : Status(text: t("夠用", "On track"), level: .good)).layoutPriority(1)
+                    }
                 }.font(.system(size: 11 * s))
                 ForEach(Array(late.enumerated()), id: \.offset) { _, window in
                     let level = Status.Level(window)
@@ -356,7 +359,10 @@ struct PaceTile: View {
                     else { PaceStatus(window: window, t: t, short: true) }
                 }.frame(width: (t.english ? 86 : wide ? 107 : 88) * s, alignment: .trailing)
             } else {
-                Status(text: old ? t.task(account.staleReason) : t("已過重置時間 · 等待新資料", "Reset time passed · waiting for data"), level: old ? .warn : .plain)
+                let unread = account.usage == nil || account.staleReason != nil
+                let since = t.age(age(account.usage?.updatedAt, at: entry.date) ?? 0)
+                Status(text: !old ? t("已過重置時間 · 等待新資料", "Reset time passed · waiting for data") : unread ? t.task(account.staleReason) : t("\(since)前的資料，請檢查 T3 Code", "\(since) old, check T3 Code"),
+                       level: account.needsPerson(at: entry.date) ? .warn : .plain)
                 Spacer(minLength: 0)
             }
         }.font(.system(size: 11 * s)).accessibilityElement(children: .combine)

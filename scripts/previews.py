@@ -181,7 +181,7 @@ def main():
         (tmp / 'main.swift').write_text(MAIN)
         (tmp / 'snapshot.json').write_text(json.dumps(SNAPSHOT))
         binary = tmp / 'render'
-        subprocess.run(['swiftc', '-O', '-o', str(binary), str(tmp / 'Widget.swift'), str(tmp / 'LedgerWidgets.swift'), str(tmp / 'main.swift'),
+        subprocess.run(['swiftc', '-Onone', '-o', str(binary), str(tmp / 'Widget.swift'), str(tmp / 'LedgerWidgets.swift'), str(tmp / 'main.swift'),
                         '-framework', 'WidgetKit', '-framework', 'SwiftUI', '-framework', 'AppKit'], check=True)
         subprocess.run([str(binary), str(tmp / 'snapshot.json'), str(docs), at(0)], check=True)
     print(docs / 'preview.png')

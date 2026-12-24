@@ -19,6 +19,7 @@ func statusMessage(accounts: [[String: Any]]?, pace: [[String: Any]] = [], hasWi
         switch account["staleReason"] as? String {
         case "signedOut": action.append(line + t("請重新登入", "sign in again"))
         case "usageAccess": action.append(line + t("在 Settings → Providers 開啟 Usage access", "turn on Usage access in Settings → Providers"))
+        case "turnedOff": continue   // on purpose
         case "rateLimited": waiting.append(line + t("上次查詢被拒，會自動重試", "last check refused, retries on its own"))
         default:
             if let checked, now.timeIntervalSince(checked) <= 3600 { waiting.append(line + t("等待 T3 Code 更新", "waiting for T3 Code to refresh")) }

@@ -7,7 +7,7 @@ struct Reset: Codable { var resetsAt: String? }
 /// source is "hub" when a usage hub (CLI Proxy) supplied the quota instead of T3's own check.
 struct Usage: Codable { var updatedAt: String; var usageRows: [Quota]; var source: String? }
 struct Credits: Codable { var availableCount: Int; var nextExpiresAt: String? }
-/// staleReason says why the quota cannot be refreshed: signedOut, usageAccess or rateLimited.
+/// staleReason says why the quota cannot be refreshed: signedOut, usageAccess, rateLimited or turnedOff.
 struct Account: Codable, Identifiable { var id: String; var provider: String; var label: String; var plan: String?; var resetCredits: Credits?; var usage: Usage?; var staleReason: String? }
 struct Spend: Codable {
     struct Amount: Codable { var usd: Double? }
@@ -81,6 +81,7 @@ struct Words {
         case "signedOut": self("已登出", "Signed out")
         case "usageAccess": self("無讀取權限", "No access")
         case "rateLimited": self("查詢被拒", "Check refused")
+        case "turnedOff": self("已停用", "Turned off")
         default: self("資料未更新", "Not updated")
         }
     }
@@ -90,6 +91,7 @@ struct Words {
         case "signedOut": self("在 T3 Code 重新登入此帳號，額度就會恢復更新。", "Sign in again in T3 Code and its quota will come back.")
         case "usageAccess": self("T3 Code → Settings → Providers → 此帳號 → 開\u{2060}啟 Usage access。", "T3 Code → Settings → Providers → this account → turn on Usage access.")
         case "rateLimited": self("上次查詢被供應商拒絕，會自動重試，不需處理。", "The provider refused the last check. It retries on its own, nothing to do.")
+        case "turnedOff": self("此帳號在 T3 Code 已停用，不再更新。", "This account is turned off in T3 Code, so it no longer updates.")
         default: self("請確認 T3 Code 正在執行，且已登入此帳號。", "Check that T3 Code is running and signed in to this account.")
         }
     }
@@ -99,6 +101,7 @@ struct Words {
         case "signedOut": self("請在 T3 Code 重新登入", "Sign in again in T3 Code")
         case "usageAccess": self("請在 Providers 開啟 Usage access", "Turn on Usage access in Providers")
         case "rateLimited": self("查詢被拒，會自動重試", "Check refused, retries on its own")
+        case "turnedOff": self("在 T3 Code 已停用", "Turned off in T3 Code")
         default: self("尚未讀到，請確認 T3 Code 執行中", "Not read yet, check T3 Code is running")
         }
     }
@@ -209,7 +212,7 @@ extension Account {
         switch staleReason {
         case _ where !needsUpdate(at: date): false
         case "signedOut", "usageAccess": true
-        case "rateLimited": false
+        case "rateLimited", "turnedOff": false
         default: (age(usage?.updatedAt, at: date) ?? .infinity) > 3600
         }
     }
@@ -232,12 +235,12 @@ struct Summary {
         let first = early.first.map { t("\($0.name) \(t.span($0.out))後用完", "\($0.name) out in \(t.span($0.out))") }
         let gone = used.isEmpty ? nil : used.count == 1 ? t("\(used[0].name) 已用完", "\(used[0].name) used up") : t("\(used.count) 個已用完", "\(used.count) used up")
         let theirs = entry.accounts.filter { $0.needsPerson(at: entry.date) }.count
-        let waiting = entry.accounts.filter { $0.needsUpdate(at: entry.date) }.count - theirs
+        let waiting = entry.accounts.filter { $0.needsUpdate(at: entry.date) && $0.staleReason != "turnedOff" }.count - theirs
         let care = theirs > 0 ? t("\(theirs) 個需處理", "\(theirs) need\(theirs == 1 ? "s" : "") action") : waiting > 0 ? t("\(waiting) 個等待更新", "\(waiting) waiting") : nil
         // When it doesn't all fit, the account that runs out next is the last thing to go.
         let all = [[gone, first, care], [first ?? gone, care], [early.first.map(\.name) ?? gone, care], [care ?? first ?? gone]].map { $0.compactMap { $0 }.joined(separator: " · ") }
-        options = entry.accounts.isEmpty ? [] : all[0].isEmpty ? [t("都夠用到重置", "All on track")] : all
-        level = entry.accounts.isEmpty ? .plain : !used.isEmpty ? .bad : early.first.map(\.level) ?? (care == nil ? .good : .warn)
+        options = entry.accounts.isEmpty ? [] : !all[0].isEmpty ? all : live.isEmpty && !entry.accounts.contains { !$0.needsUpdate(at: entry.date) && entry.pace($0) != nil } ? [] : [t("都夠用到重置", "All on track")]
+        level = entry.accounts.isEmpty ? .plain : !used.isEmpty ? .bad : early.first.map(\.level) ?? (theirs > 0 ? .warn : waiting > 0 || options.isEmpty ? .plain : .good)
     }
 }
 extension Entry {
@@ -270,14 +273,22 @@ func attention(_ account: Account, at date: Date, t: Words) -> Status {
     let old = age(account.usage?.updatedAt, at: date).map { t("\(t.age($0))前", "\(t.age($0)) old") }
     return Status(text: account.staleReason == nil ? old ?? t("尚未讀到", "Not read yet") : t.stale(account.staleReason), level: account.needsPerson(at: date) ? .warn : .plain)
 }
-/// The part before the @, cut the same way everywhere. Two accounts of one provider that share it show their domain instead.
+/// Whether another account of the same provider has the same part before the @.
+func hasTwin(_ account: Account, in accounts: [Account]) -> Bool {
+    let name = account.label.components(separatedBy: "@")[0]
+    return accounts.filter { $0.provider == account.provider && $0.label.components(separatedBy: "@")[0] == name }.count > 1
+}
+/// The part before the @, cut the same way everywhere. Two accounts of one provider that share it show their domain
+/// instead, and names that start alike keep their ends.
 func shortName(_ account: Account, in accounts: [Account]) -> String {
-    let parts = account.label.components(separatedBy: "@")
-    let twins = accounts.filter { $0.provider == account.provider && $0.label.components(separatedBy: "@")[0] == parts[0] }
-    let name = twins.count > 1 && parts.count > 1 ? "@" + parts[1] : parts[0]
+    func whole(_ account: Account) -> String {
+        let parts = account.label.components(separatedBy: "@")
+        return hasTwin(account, in: accounts) && parts.count > 1 ? "@" + parts[1] : parts[0]
+    }
+    let name = whole(account)
     guard name.count > 11 else { return name }
-    let alike = accounts.filter { $0.label.hasPrefix(name.prefix(9)) }.count > 1
-    return alike ? "\(name.prefix(5))…\(name.suffix(4))" : "\(name.prefix(9))…"
+    let alike = accounts.contains { $0.id != account.id && whole($0).hasPrefix(name.prefix(9)) }
+    return alike ? "…\(name.suffix(7))" : "\(name.prefix(9))…"
 }
 
 /// Lays the content out at full size and, if it is taller than the widget, at smaller scales until it fits.
@@ -504,7 +515,7 @@ struct AccountBlock<Rows: View>: View {
         HStack(alignment: .top, spacing: 8 * s) {
             VStack(alignment: .leading, spacing: 2 * s) {
                 let name = account.label.components(separatedBy: "@")[0]
-                AccountName(account: account, name: name.count > 11 && !old ? name : shortName(account, in: entry.accounts), s: s, lines: old ? 1 : 2).font(.system(size: 12 * s))
+                AccountName(account: account, name: name.count > 11 && !old && !hasTwin(account, in: entry.accounts) ? name : shortName(account, in: entry.accounts), s: s, lines: old || hasTwin(account, in: entry.accounts) ? 1 : 2).font(.system(size: 12 * s))
                 if old || name.count <= 11 { Group {
                     if old && !(entry.allOld && account.staleReason == nil && account.usage != nil) { attention(account, at: entry.date, t: entry.t) }
                     else { Text(account.plan == nil ? providerName(account.provider) : entry.t.plan(account.plan)).foregroundStyle(Ink.secondary).lineLimit(1) }
@@ -689,7 +700,7 @@ struct SingleTile: View {
                 }
                 Spacer(minLength: 6 * s)
                 if large && old { Text(t.fix(account.staleReason)).font(.system(size: 12 * s)).foregroundStyle(Ink.secondary).fixedSize(horizontal: false, vertical: true) }
-                else if old && !account.needsPerson(at: entry.date) { Text(t("會自動重試", "Retries on its own")).font(.system(size: 10 * s)).foregroundStyle(Ink.secondary) }
+                else if old && !account.needsPerson(at: entry.date) { Text(account.staleReason == "turnedOff" ? t.fix(account.staleReason) : t("會自動重試", "Retries on its own")).font(.system(size: 10 * s)).foregroundStyle(Ink.secondary) }
                 else {
                     Footer(updatedAt: usage.updatedAt, source: "T3 Code", date: entry.date, t: t, s: s) { _ in
                         if !large, let credits { Text(credits) } else if entry.pace != nil && !old { MarkLegend(t: t, s: s) }
@@ -697,7 +708,7 @@ struct SingleTile: View {
                 }
             } else {
                 Notice(title: account.staleReason == nil ? (expired ? t("資料未更新", "Not updated") : t("尚無額度資料", "No quota read yet")) : t.stale(account.staleReason),
-                       detail: t.fix(account.staleReason), action: t("點一下開啟 T3 Code", "Click to open T3 Code"), level: .warn, k: large ? 1.25 : 1)
+                       detail: t.fix(account.staleReason), action: t("點一下開啟 T3 Code", "Click to open T3 Code"), level: account.staleReason == "turnedOff" ? .plain : .warn, k: large ? 1.25 : 1)
             }
         }
     }
@@ -737,7 +748,7 @@ struct WindowCard: View {
         let resets = t.until(quota.window.resetsAt, from: date)
         let status = Group {
             if let window { PaceStatus(window: window, t: t, compact: !roomy) }
-            else { Status(text: due ? resets : t("\(resets)後重置", "Resets in \(resets)")) }
+            else { Status(text: due ? resets : quota.window.resetsAt == nil ? t("未提供重置時間", "No reset time") : t("\(resets)後重置", "Resets in \(resets)")) }
         }.font(.system(size: (roomy ? 12 * max(1, k.squareRoot()) : 11) * s))
         VStack(alignment: .leading, spacing: (roomy ? 7 * k : 4) * s) {
             HStack(alignment: .firstTextBaseline, spacing: 8 * s) {

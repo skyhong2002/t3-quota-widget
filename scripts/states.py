@@ -60,6 +60,12 @@ FRESH = account('claude', 'personal@example.com', 'Claude Max Subscription',
                 [row('five_hour', 'Session', 0, 298, 300), row('seven_day', 'Weekly', 1, 10000, WEEK)])
 DUE = account('claude', 'personal@example.com', 'Claude Max Subscription',
               [row('five_hour', 'Session', 74, -6, 300), row('seven_day', 'Weekly', 29, 4560, WEEK)])
+OFF = aged(WORK, 3 * 1440, 'turnedOff')
+TWINS = [account('claude', 'sky@' + domain, 'Claude Max Subscription', [row('five_hour', 'Session', used, 130, 300), row('seven_day', 'Weekly', 29, 4560, WEEK)])
+         for domain, used in (('example.com', 88), ('example.org', 20))]
+# Read a few minutes ago, but its only window has reset since; and read long ago, likewise.
+RESET = account('codex', 'primary@example.com', 'ChatGPT Pro 20x Subscription', [row('primary', 'Weekly', 61, -5, WEEK)])
+LONG_AGO = aged(account('codex', 'secondary@example.com', 'ChatGPT Pro 20x Subscription', [row('primary', 'Weekly', 61, 60, WEEK)]), 200)
 NO_EXPIRY = copy.deepcopy(CODEX)
 NO_EXPIRY['resetCredits'] = {'availableCount': 0}
 
@@ -138,6 +144,7 @@ SNAPSHOTS = {
     'stale': snapshot([aged(a, 200) for a in TYPICAL], OLD_LEDGER),
     'calm': snapshot([FRESH, CODEX], IDLE),
     'cli': snapshot(TYPICAL, spend=CLI),
+    'edge': snapshot([*TWINS, OFF, RESET, LONG_AGO], with_gemini()),
     'none': {'accounts': []},
 }
 CARDS = {
@@ -145,7 +152,7 @@ CARDS = {
     'hub': aged(TEAM, 3, source='hub'), 'stale': aged(WORK, 190), 'signed-out': aged(CLAUDE, 13 * 1440, 'signedOut'),
     'signed-out-unread': unread('claude', 'old-laptop@example.com', 'signedOut'), 'rate-limited': aged(WORK, 45, 'rateLimited'),
     'usage-access-unread': unread('agy', 'gemini@example.com', 'usageAccess'), 'unread': unread('claude', 'personal@example.com'),
-    'codex': CODEX, 'codex-no-credit': NO_EXPIRY, 'gemini': GEMINI, 'missing': None,
+    'codex': CODEX, 'codex-no-credit': NO_EXPIRY, 'gemini': GEMINI, 'turned-off': OFF, 'missing': None,
 }
 WIDGETS = {
     'limit-pace': ('medium', 'large'), 'account-quotas': ('large',), 'ai-spend': ('small', 'medium'),
