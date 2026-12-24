@@ -57,6 +57,7 @@ ACCOUNTS = [
 # check stopped, and one nothing can refresh, which says why.
 hub = account('claude', 'team@example.com', 'Claude Team Subscription',
               [row('five_hour', 'Session', 40, 29, 300), row('seven_day', 'Weekly', 53, 6060, WEEK)])
+hub['id'] = 'claude/hub'   # team@example.com is already in ACCOUNTS
 hub['usage']['source'] = 'hub'
 signed_out = account('claude', 'old-laptop@example.com', 'Claude Max Subscription',
                      [row('seven_day', 'Weekly', 76, -13 * 1440, WEEK), row('fable', 'Weekly · Fable', 58, -13 * 1440, WEEK)])
@@ -66,12 +67,14 @@ STATES = [hub, signed_out]
 
 DAYS = [(31, 120), (0, 210), (64, 390), (88, 254), (47, 105), (0, 160), (12, 230),
         (119, 303), (81, 190), (31, 205), (90, 235), (240, 244), (118, 410), (22, 96)]
+# The month so far is the last four days, so every widget's totals agree.
+MONTH = {'claude': sum(c for c, _ in DAYS[-NOW.day:]), 'codex': sum(x for _, x in DAYS[-NOW.day:])}
 LEDGER = {
     'updatedAt': at(-1), 'todayUSD': sum(DAYS[-1]), 'yesterdayUSD': sum(DAYS[-2]),
-    'monthUSD': 1302.6, 'projectedUSD': 11240.0,
-    'sources': [{'provider': 'claude', 'usd': 402.1}, {'provider': 'codex', 'usd': 900.5}],
-    'devices': [{'name': 'studio', 'usd': 612.4, 'stale': False}, {'name': 'laptop', 'usd': 388.0, 'stale': False},
-                {'name': 'gpu-box', 'usd': 206.1, 'stale': False}, {'name': 'mini', 'usd': 96.1, 'stale': False},
+    'monthUSD': sum(MONTH.values()), 'projectedUSD': 11240.0,
+    'sources': [{'provider': name, 'usd': usd} for name, usd in MONTH.items()],
+    'devices': [{'name': 'studio', 'usd': 712.0, 'stale': False}, {'name': 'laptop', 'usd': 421.5, 'stale': False},
+                {'name': 'gpu-box', 'usd': 218.0, 'stale': False}, {'name': 'mini', 'usd': 103.5, 'stale': False},
                 {'name': 'vps', 'usd': 0.0, 'stale': False}],
     'machines': [{'name': 'gpu-box', 'online': True, 'cpu': 41, 'gpu': 63, 'memory': 48, 'watts': 312},
                  {'name': 'laptop', 'online': True, 'cpu': 18, 'gpu': 4, 'memory': 71, 'watts': 22},
@@ -88,10 +91,10 @@ DAILY = {'days': [(NOW - dt.timedelta(days=13 - i)).date().isoformat() for i in 
          'tokens': {'claude': [c * 635000 for c, _ in DAYS], 'codex': [x * 3130000 for _, x in DAYS]}}
 LEDGER['tokenDays'] = reader.ledger({'daily': DAILY})['tokenDays']
 LEDGER['usage'] = reader.provider_usage(
-    [{'source': 'claude', 'cost_usd': 402.1, 'tokens': 542500000},
-     {'source': 'codex', 'cost_usd': 900.5, 'tokens': 3263000000}],
+    [{'source': 'claude', 'cost_usd': MONTH['claude'], 'tokens': 542500000},
+     {'source': 'codex', 'cost_usd': MONTH['codex'], 'tokens': 3263000000}],
     DAILY)
-SNAPSHOT = {'accounts': ACCOUNTS, 'pace': reader.pace(ACCOUNTS, now=NOW.timestamp()),
+SNAPSHOT = {'accounts': ACCOUNTS, 'pace': reader.pace(ACCOUNTS + STATES, now=NOW.timestamp()),
             'spend': reader.spend_from(LEDGER),
             'computai': LEDGER, 'language': 'en', 'states': STATES}
 
@@ -105,7 +108,8 @@ let snap = try! JSONDecoder().decode(Snapshot.self, from: Data(contentsOf: URL(f
 let out = URL(fileURLWithPath: CommandLine.arguments[2])
 let now = ISO8601DateFormatter().date(from: CommandLine.arguments[3])!
 let e = Entry(date: now, accounts: snap.accounts, pace: snap.pace ?? [], spend: snap.spend, ledger: snap.computai, language: "en")
-let single = SingleEntry(date: now, account: snap.accounts.first, language: "en")
+func pace(_ account: Account?) -> AccountPace? { snap.pace?.first { $0.id == account?.id } }
+let single = SingleEntry(date: now, account: snap.accounts.first, pace: pace(snap.accounts.first), language: "en")
 struct States: Codable { var states: [Account] }
 let states = try! JSONDecoder().decode(States.self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))).states
 let S = CGSize(width: 170, height: 170), M = CGSize(width: 364, height: 170), L = CGSize(width: 364, height: 382)
@@ -146,7 +150,7 @@ MainActor.assumeIsolated {
     for (name, size, view) in widgets { save(Card(size: size, content: view).padding(8), "previews/\(name).png") }
     let pair = HStack(spacing: 16) {
         ForEach(Array(states.enumerated()), id: \.offset) { _, account in
-            Card(size: M, content: SingleTile(entry: SingleEntry(date: now, account: account, language: "en")))
+            Card(size: M, content: SingleTile(entry: SingleEntry(date: now, account: account, pace: pace(account), language: "en")))
         }
     }
     save(pair.padding(8), "previews/account-states-medium.png")
@@ -177,7 +181,7 @@ def main():
         (tmp / 'main.swift').write_text(MAIN)
         (tmp / 'snapshot.json').write_text(json.dumps(SNAPSHOT))
         binary = tmp / 'render'
-        subprocess.run(['swiftc', '-O', '-o', str(binary), str(tmp / 'Widget.swift'), str(tmp / 'LedgerWidgets.swift'), str(tmp / 'main.swift'),
+        subprocess.run(['swiftc', '-Onone', '-o', str(binary), str(tmp / 'Widget.swift'), str(tmp / 'LedgerWidgets.swift'), str(tmp / 'main.swift'),
                         '-framework', 'WidgetKit', '-framework', 'SwiftUI', '-framework', 'AppKit'], check=True)
         subprocess.run([str(binary), str(tmp / 'snapshot.json'), str(docs), at(0)], check=True)
     print(docs / 'preview.png')

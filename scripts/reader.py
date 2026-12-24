@@ -103,6 +103,7 @@ def account(source, settings, hub=()):
     pin = provider + '/t3:' + hashlib.sha256((source + ':' + expected).encode()).hexdigest()
     result = {'id': pin, 'provider': provider, 'label': config['displayName']}
     if not config.get('enabled'):
+        result['staleReason'] = 'turnedOff'   # on purpose, so neither a refresh nor the person has to fix it
         return result
     try:
         data = json.loads((CACHE / (source + '.json')).read_text())
@@ -253,7 +254,8 @@ def ledger(state):
         return values[index] if index < len(values) else 0
 
     days = [{'day': labels[i][5:].replace('-', '/'),
-             **{provider: round(spend_on(series.get(provider, []), i), 2) for provider in providers}}
+             **{provider: round(spend_on(series.get(provider, []), i), 2) for provider in providers},
+             'other': round(sum(spend_on(values, i) for provider, values in series.items() if provider not in providers), 2)}
             for i in range(max(0, len(labels) - 14), len(labels))]
     token_days = None
     if token_series is not None:
@@ -317,7 +319,7 @@ def pace(accounts, now=None):
                             'elapsedPercent': round(100 * elapsed / length, 1), 'resetsIn': round(resets_in), 'runsOutIn': runs_out})
         if windows:
             worst = min(range(len(windows)), key=lambda i: (windows[i]['runsOutIn'] is None, windows[i]['runsOutIn'] or 0, windows[i]['percentLeft']))
-            result.append({'provider': account['provider'], 'name': account['label'].split('@')[0],
+            result.append({'id': account['id'], 'provider': account['provider'], 'name': account['label'].split('@')[0],
                            'plan': (account.get('plan') or '').replace(' Subscription', ''),
                            'updatedAt': usage['updatedAt'], 'worst': worst, 'windows': windows})
     return result
@@ -558,11 +560,15 @@ def agy_account(settings, email, hub=()):
     expected = email.strip().lower()
     pin = 'agy/t3:' + hashlib.sha256(expected.encode()).hexdigest()
     result = {'id': pin, 'provider': 'agy', 'label': email}
+    on = off = False
     usage = None
     for source, config in (settings.get('providerInstances') or {}).items():
-        if config.get('driver') != 'antigravity' or not config.get('enabled') or \
-                (config.get('displayName') or '').strip().lower() != expected:
+        if config.get('driver') != 'antigravity' or (config.get('displayName') or '').strip().lower() != expected:
             continue
+        if not config.get('enabled'):
+            off = True
+            continue
+        on = True
         try:
             limits = json.loads((CACHE / (source + '.json')).read_text()).get('usageLimits') or {}
         except (OSError, ValueError, AttributeError):
@@ -587,6 +593,8 @@ def agy_account(settings, email, hub=()):
             continue
         if newer(remote, usage):
             usage = dict(remote, source='hub')
+    if off and not on and not usage:
+        result['staleReason'] = 'turnedOff'
     if usage:
         result['usage'] = usage
     return result

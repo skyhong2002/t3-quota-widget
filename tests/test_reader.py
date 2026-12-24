@@ -122,7 +122,7 @@ class ReaderTest(unittest.TestCase):
                               {'machine': 'nas', 'stale': True, 'cpu_pct': None, 'gpu_util': 0.0, 'gpus': [], 'mem_total': 0, 'power_w': None}],
                  'timeline': {'rows': [{'label': 'secret-project@mbp'}]}}
         l = r.ledger(state)
-        self.assertEqual((l['yesterdayUSD'], l['projectedUSD'], l['days'][-1]), (4, 30, {'day': '10/04', 'claude': 2, 'codex': 0, 'gemini': 0}))
+        self.assertEqual((l['yesterdayUSD'], l['projectedUSD'], l['days'][-1]), (4, 30, {'day': '10/04', 'claude': 2, 'codex': 0, 'gemini': 0, 'other': 0}))
         self.assertEqual([d['name'] for d in l['devices']], ['mbp', 'mini'])
         self.assertEqual(l['machines'][0], {'name': 'gpu-box', 'online': True, 'cpu': 12, 'gpu': 50, 'memory': 25, 'watts': 100})
         self.assertEqual(l['machines'][1], {'name': 'nas', 'online': False, 'cpu': 0, 'gpu': None, 'memory': None, 'watts': None})
@@ -132,7 +132,7 @@ class ReaderTest(unittest.TestCase):
                            'sources': {'claude': [1, 2], 'codex': [3, 4], 'gemini': [5, 6],
                                        'openai-api': [7, 8]}}}
         ledger = r.ledger(state)
-        self.assertEqual(ledger['days'][-1], {'day': '11/21', 'claude': 2, 'codex': 4, 'gemini': 6})
+        self.assertEqual(ledger['days'][-1], {'day': '11/21', 'claude': 2, 'codex': 4, 'gemini': 6, 'other': 8})
         self.assertEqual(ledger['yesterdayUSD'], 16)
         self.assertIsNone(ledger['tokenDays'])
 
@@ -182,22 +182,33 @@ class ReaderTest(unittest.TestCase):
         def row(title, used, resets_in_minutes, minutes):
             return {'title': title, 'window': {'usedPercent': used, 'windowMinutes': minutes,
                     'resetsAt': r.utc(1000 * 60 + resets_in_minutes * 60)}}
-        accounts = [{'provider': 'claude', 'label': 'me@example.test', 'plan': 'Claude Max Subscription',
+        accounts = [{'id': 'claude/1', 'provider': 'claude', 'label': 'me@example.test', 'plan': 'Claude Max Subscription',
                      'usage': {'updatedAt': 'x', 'usageRows': [row('Session', 50, 200, 300), row('Weekly · Fable', 10, 5000, 10080),
                                                                row('Weekly', 100, 60, 10080), row('Weekly', 1, 10079, 10080),
                                                                row('Weekly', 30, 0, 10080)]}},
-                    {'provider': 'agy', 'label': 'old', 'usage': {'updatedAt': 'x', 'usageRows': [row('Session', 5, -1, 300)]}},
+                    {'id': 'agy/1', 'provider': 'agy', 'label': 'old', 'usage': {'updatedAt': 'x', 'usageRows': [row('Session', 5, -1, 300)]}},
                     {'provider': 'codex', 'label': 'other', 'usage': None}]
         p = r.pace(accounts, now=1000 * 60)
         self.assertEqual(len(p), 1)
         a = p[0]
-        self.assertEqual((a['name'], a['plan']), ('me', 'Claude Max'))
+        self.assertEqual((a['id'], a['name'], a['plan']), ('claude/1', 'me', 'Claude Max'))
         session, fable, spent, fresh = a['windows']
         self.assertEqual((session['title'], session['runsOutIn']), ('Session', 6000))   # 50% in 100 min -> 100 more min, reset in 200
         self.assertEqual((fable['title'], fable['runsOutIn']), ('Weekly · Fable', None))
         self.assertEqual((spent['runsOutIn'], spent['percentLeft']), (0, 0))
         self.assertIsNone(fresh['runsOutIn'])                                        # too early in the window to project
         self.assertEqual(a['worst'], 2)
+    def test_an_account_turned_off_in_t3_is_explained_and_never_refreshed(self):
+        settings = {'providerInstances': {'claudeAgent': {'driver': 'claudeAgent', 'enabled': False, 'displayName': 'off@example.test'}}}
+        account = r.account('claudeAgent', settings)
+        self.assertEqual(account['staleReason'], 'turnedOff')
+        fresh = {'usage': {'updatedAt': r.utc(10000)}}
+        email = 'pinned@example.test'
+        off = {'driver': 'antigravity', 'enabled': False, 'displayName': email}
+        self.assertEqual(r.agy_account({'providerInstances': {'a': off}}, email)['staleReason'], 'turnedOff')
+        self.assertNotIn('staleReason', r.agy_account({'providerInstances': {'a': off, 'b': dict(off, enabled=True)}}, email))
+        self.assertFalse(r.should_nudge([fresh, dict(account, usage={'updatedAt': r.utc(0)})], now=10000))
+
     def test_nudge_only_when_t3_stopped_and_not_asked_recently(self):
         with tempfile.TemporaryDirectory() as directory:
             old = r.NUDGE_STATE; r.NUDGE_STATE = pathlib.Path(directory)/'nudge.json'
