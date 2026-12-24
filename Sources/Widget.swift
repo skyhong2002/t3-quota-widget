@@ -257,8 +257,8 @@ extension Entry {
         return accounts.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
     }
     var newestCheck: String? { accounts.compactMap { $0.usage?.updatedAt }.max() }
-    /// Few enough windows to draw each one large in a large widget.
-    var roomy: Bool { accounts.count <= 3 && accounts.allSatisfy { $0.usage != nil && !$0.expired(at: date) } && accounts.compactMap { $0.usage?.usageRows.count }.reduce(0, +) <= 4 }
+    /// Few enough windows to draw each one large in a large widget, and no account whose reason has to be said.
+    var roomy: Bool { accounts.count <= 3 && accounts.allSatisfy { !$0.needsUpdate(at: date) } && accounts.compactMap { $0.usage?.usageRows.count }.reduce(0, +) <= 4 }
 }
 extension WidgetHeader {
     /// Header of the two overviews.
@@ -268,6 +268,10 @@ extension WidgetHeader {
     }
 }
 
+/// What to do about an account that isn't up to date, or that there is nothing to do yet.
+func advice(_ account: Account, at date: Date, t: Words) -> String {
+    account.staleReason == nil && !account.needsPerson(at: date) ? t("等待 T3 Code 更新，會自動重試。", "Waiting for T3 Code to refresh. It retries on its own.") : t.fix(account.staleReason)
+}
 /// Why an account isn't up to date: the reason if known, otherwise how old its numbers are.
 func attention(_ account: Account, at date: Date, t: Words) -> Status {
     let old = age(account.usage?.updatedAt, at: date).map { t("\(t.age($0))前", "\(t.age($0)) old") }
@@ -526,8 +530,13 @@ struct AccountBlock<Rows: View>: View {
             }.frame(width: 86 * s, alignment: .leading)
             VStack(alignment: .leading, spacing: 3 * s) {
                 if account.usage == nil || account.expired(at: entry.date) {
-                    Text(entry.t.fix(account.staleReason)).font(.system(size: 10 * s)).foregroundStyle(Ink.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                } else { rows }
+                    Text(advice(account, at: entry.date, t: entry.t)).font(.system(size: 10 * s)).foregroundStyle(Ink.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    rows
+                    if account.staleReason != nil && account.needsPerson(at: entry.date) {
+                        Text(entry.t.step(account.staleReason)).font(.system(size: 10 * s)).lineLimit(1)
+                    }
+                }
             }.font(.system(size: 11 * s)).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -699,8 +708,9 @@ struct SingleTile: View {
                     Label(credits, systemImage: "arrow.counterclockwise.circle").font(.system(size: 14 * s)).foregroundStyle(Ink.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 6 * s)
-                if large && old { Text(t.fix(account.staleReason)).font(.system(size: 12 * s)).foregroundStyle(Ink.secondary).fixedSize(horizontal: false, vertical: true) }
+                if large && old { Text(advice(account, at: entry.date, t: t)).font(.system(size: 12 * s)).foregroundStyle(Ink.secondary).fixedSize(horizontal: false, vertical: true) }
                 else if old && !account.needsPerson(at: entry.date) { Text(account.staleReason == "turnedOff" ? t.fix(account.staleReason) : t("會自動重試", "Retries on its own")).font(.system(size: 10 * s)).foregroundStyle(Ink.secondary) }
+                else if old && account.staleReason != nil { Status(text: t.step(account.staleReason), level: .warn).font(.system(size: 10 * s)) }
                 else {
                     Footer(updatedAt: usage.updatedAt, source: "T3 Code", date: entry.date, t: t, s: s) { _ in
                         if !large, let credits { Text(credits) } else if entry.pace != nil && !old { MarkLegend(t: t, s: s) }
@@ -708,7 +718,7 @@ struct SingleTile: View {
                 }
             } else {
                 Notice(title: account.staleReason == nil ? (expired ? t("資料未更新", "Not updated") : t("尚無額度資料", "No quota read yet")) : t.stale(account.staleReason),
-                       detail: t.fix(account.staleReason), action: t("點一下開啟 T3 Code", "Click to open T3 Code"), level: account.staleReason == "turnedOff" ? .plain : .warn, k: large ? 1.25 : 1)
+                       detail: advice(account, at: entry.date, t: t), action: t("點一下開啟 T3 Code", "Click to open T3 Code"), level: account.needsPerson(at: entry.date) ? .warn : .plain, k: large ? 1.25 : 1)
             }
         }
     }

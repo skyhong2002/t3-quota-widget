@@ -361,7 +361,8 @@ struct PaceTile: View {
             } else {
                 let unread = account.usage == nil || account.staleReason != nil
                 let since = t.age(age(account.usage?.updatedAt, at: entry.date) ?? 0)
-                Status(text: !old ? t("已過重置時間 · 等待新資料", "Reset time passed · waiting for data") : unread ? t.task(account.staleReason) : t("\(since)前的資料，請檢查 T3 Code", "\(since) old, check T3 Code"),
+                Status(text: !old ? t("已過重置時間 · 等待新資料", "Reset time passed · waiting for data") : unread ? t.task(account.staleReason)
+                           : account.needsPerson(at: entry.date) ? t("\(since)前的資料，請檢查 T3 Code", "\(since) old, check T3 Code") : t("\(since)前的資料，等待 T3 Code 更新", "\(since) old, waiting for T3 Code"),
                        level: account.needsPerson(at: entry.date) ? .warn : .plain)
                 Spacer(minLength: 0)
             }

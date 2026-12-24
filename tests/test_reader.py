@@ -203,6 +203,10 @@ class ReaderTest(unittest.TestCase):
         account = r.account('claudeAgent', settings)
         self.assertEqual(account['staleReason'], 'turnedOff')
         fresh = {'usage': {'updatedAt': r.utc(10000)}}
+        email = 'pinned@example.test'
+        off = {'driver': 'antigravity', 'enabled': False, 'displayName': email}
+        self.assertEqual(r.agy_account({'providerInstances': {'a': off}}, email)['staleReason'], 'turnedOff')
+        self.assertNotIn('staleReason', r.agy_account({'providerInstances': {'a': off, 'b': dict(off, enabled=True)}}, email))
         self.assertFalse(r.should_nudge([fresh, dict(account, usage={'updatedAt': r.utc(0)})], now=10000))
 
     def test_nudge_only_when_t3_stopped_and_not_asked_recently(self):

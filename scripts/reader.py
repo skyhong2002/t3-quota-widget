@@ -560,11 +560,15 @@ def agy_account(settings, email, hub=()):
     expected = email.strip().lower()
     pin = 'agy/t3:' + hashlib.sha256(expected.encode()).hexdigest()
     result = {'id': pin, 'provider': 'agy', 'label': email}
+    on = off = False
     usage = None
     for source, config in (settings.get('providerInstances') or {}).items():
-        if config.get('driver') != 'antigravity' or not config.get('enabled') or \
-                (config.get('displayName') or '').strip().lower() != expected:
+        if config.get('driver') != 'antigravity' or (config.get('displayName') or '').strip().lower() != expected:
             continue
+        if not config.get('enabled'):
+            off = True
+            continue
+        on = True
         try:
             limits = json.loads((CACHE / (source + '.json')).read_text()).get('usageLimits') or {}
         except (OSError, ValueError, AttributeError):
@@ -589,6 +593,8 @@ def agy_account(settings, email, hub=()):
             continue
         if newer(remote, usage):
             usage = dict(remote, source='hub')
+    if off and not on and not usage:
+        result['staleReason'] = 'turnedOff'
     if usage:
         result['usage'] = usage
     return result

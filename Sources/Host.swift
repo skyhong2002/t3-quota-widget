@@ -10,16 +10,16 @@ func statusMessage(accounts: [[String: Any]]?, pace: [[String: Any]] = [], hasWi
     guard let accounts, !accounts.isEmpty else {
         return (t("還沒有帳號資料", "No accounts yet"), ([t("請開啟 T3 Code 並登入帳號，約 30 秒後會自動出現。", "Open T3 Code and sign in. Accounts appear on their own within about 30 seconds.")] + add).joined(separator: "\n\n"), true)
     }
-    var action: [String] = [], waiting: [String] = [], current = Set<String>()
+    var action: [String] = [], waiting: [String] = [], current = [String: String](), off: [String] = []
     for account in accounts {
         let checked = ((account["usage"] as? [String: Any])?["updatedAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
-        if let checked, now.timeIntervalSince(checked) <= 900 { if let id = account["id"] as? String { current.insert(id) }; continue }
+        if let checked, now.timeIntervalSince(checked) <= 900 { if let id = account["id"] as? String { current[id] = account["label"] as? String ?? "?" }; continue }
         let line = "• \(account["label"] as? String ?? "?")\(t("：", ": "))"
         // Same rule as Account.needsPerson in Widget.swift: old data is theirs to fix only after an hour.
         switch account["staleReason"] as? String {
         case "signedOut": action.append(line + t("請重新登入", "sign in again"))
         case "usageAccess": action.append(line + t("在 Settings → Providers 開啟 Usage access", "turn on Usage access in Settings → Providers"))
-        case "turnedOff": continue   // on purpose
+        case "turnedOff": off.append("• \(account["label"] as? String ?? "?")")
         case "rateLimited": waiting.append(line + t("上次查詢被拒，會自動重試", "last check refused, retries on its own"))
         default:
             if let checked, now.timeIntervalSince(checked) <= 3600 { waiting.append(line + t("等待 T3 Code 更新", "waiting for T3 Code to refresh")) }
@@ -33,16 +33,17 @@ func statusMessage(accounts: [[String: Any]]?, pace: [[String: Any]] = [], hasWi
         return minutes >= 1440 ? t("\(minutes / 1440) 天", "\(minutes / 1440)d") : minutes >= 60 ? t("\(minutes / 60) 小時", "\(minutes / 60)h") : t("\(minutes) 分", "\(minutes)m")
     }
     let limits = pace.compactMap { account -> (out: Double, line: String)? in
-        guard let id = account["id"] as? String, current.contains(id), let windows = account["windows"] as? [[String: Any]],
+        guard let id = account["id"] as? String, let label = current[id], let windows = account["windows"] as? [[String: Any]],
               let first = windows.filter({ $0["runsOutIn"] is NSNumber }).min(by: { ($0["runsOutIn"] as! NSNumber).doubleValue < ($1["runsOutIn"] as! NSNumber).doubleValue }) else { return nil }
         let out = (first["runsOutIn"] as! NSNumber).doubleValue, back = span((first["resetsIn"] as? NSNumber)?.doubleValue ?? 0)
-        return (out, "• \(account["name"] as? String ?? "?")\(t("：", ": "))" + (out == 0 ? t("已用完，\(back)後恢復", "used up, back in \(back)") : t("\(span(out))後用完", "out in \(span(out))")))
+        return (out, "• \(label)\(t("：", ": "))" + (out == 0 ? t("已用完，\(back)後恢復", "used up, back in \(back)") : t("\(span(out))後用完", "out in \(span(out))")))
     }.sorted { $0.out < $1.out }.map(\.line)
+    let notes = (off.isEmpty ? [] : [([t("在 T3 Code 已停用，不再更新：", "Turned off in T3 Code, no longer updating:")] + off).joined(separator: "\n")]) + add
     let lists = [action, waiting, limits.isEmpty ? [] : [t("額度會提早用完：", "Running out early:")] + limits].filter { !$0.isEmpty }.map { $0.joined(separator: "\n") }
-    if !action.isEmpty { return (t("\(action.count) 個帳號需要處理", action.count == 1 ? "1 account needs action" : "\(action.count) accounts need action"), (lists + add).joined(separator: "\n\n"), true) }
-    if !waiting.isEmpty { return (t("\(waiting.count) 個帳號還在等待更新", waiting.count == 1 ? "1 account is waiting for an update" : "\(waiting.count) accounts are waiting for an update"), (lists + add).joined(separator: "\n\n"), false) }
-    if !limits.isEmpty { return (t("\(limits.count) 個帳號會提早用完", limits.count == 1 ? "1 account runs out early" : "\(limits.count) accounts run out early"), ([limits.joined(separator: "\n"), t("資料都是最新的。", "All data is up to date.")] + add).joined(separator: "\n\n"), false) }
-    return (t("所有帳號都是最新資料", "Every account is up to date"), ([t("每 30 秒自動同步。", "Syncs on its own every 30 seconds.")] + add).joined(separator: "\n\n"), false)
+    if !action.isEmpty { return (t("\(action.count) 個帳號需要處理", action.count == 1 ? "1 account needs action" : "\(action.count) accounts need action"), (lists + notes).joined(separator: "\n\n"), true) }
+    if !waiting.isEmpty { return (t("\(waiting.count) 個帳號還在等待更新", waiting.count == 1 ? "1 account is waiting for an update" : "\(waiting.count) accounts are waiting for an update"), (lists + notes).joined(separator: "\n\n"), false) }
+    if !limits.isEmpty { return (t("\(limits.count) 個帳號會提早用完", limits.count == 1 ? "1 account runs out early" : "\(limits.count) accounts run out early"), ([limits.joined(separator: "\n"), t("其他資料都是最新的。", "Everything else is up to date.")] + notes).joined(separator: "\n\n"), false) }
+    return (off.isEmpty ? t("所有帳號都是最新資料", "Every account is up to date") : off.count == accounts.count ? t("所有帳號都已停用", "Every account is turned off") : t("使用中的帳號都是最新資料", "Every active account is up to date"), ([t("每 30 秒自動同步。", "Syncs on its own every 30 seconds.")] + notes).joined(separator: "\n\n"), false)
 }
 /// What a click on a widget that is missing ComputAI's data says: install it, or start its dashboard.
 func setupMessage(installed: Bool, english: Bool) -> (title: String, text: String, action: String) {
@@ -77,6 +78,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         sync()
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.sync() }
+        RunLoop.main.add(timer!, forMode: .common)   // keep syncing while an alert is open
     }
     func sync(forceReload: Bool = false) {
         let p = Process(); let pipe = Pipe()

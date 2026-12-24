@@ -145,6 +145,7 @@ SNAPSHOTS = {
     'calm': snapshot([FRESH, CODEX], IDLE),
     'cli': snapshot(TYPICAL, spend=CLI),
     'edge': snapshot([*TWINS, OFF, RESET, LONG_AGO], with_gemini()),
+    'few': snapshot([CODEX, aged(account('claude', 'work@example.com', 'Claude Max Subscription', [row('seven_day', 'Weekly', 65, 6900, WEEK)]), 40, 'signedOut')], with_gemini()),
     'none': {'accounts': []},
 }
 CARDS = {
@@ -152,7 +153,7 @@ CARDS = {
     'hub': aged(TEAM, 3, source='hub'), 'stale': aged(WORK, 190), 'signed-out': aged(CLAUDE, 13 * 1440, 'signedOut'),
     'signed-out-unread': unread('claude', 'old-laptop@example.com', 'signedOut'), 'rate-limited': aged(WORK, 45, 'rateLimited'),
     'usage-access-unread': unread('agy', 'gemini@example.com', 'usageAccess'), 'unread': unread('claude', 'personal@example.com'),
-    'codex': CODEX, 'codex-no-credit': NO_EXPIRY, 'gemini': GEMINI, 'turned-off': OFF, 'missing': None,
+    'codex': CODEX, 'codex-no-credit': NO_EXPIRY, 'gemini': GEMINI, 'turned-off': OFF, 'signed-out-recent': aged(WORK, 70, 'signedOut'), 'late': aged(WORK, 40), 'missing': None,
 }
 WIDGETS = {
     'limit-pace': ('medium', 'large'), 'account-quotas': ('large',), 'ai-spend': ('small', 'medium'),
