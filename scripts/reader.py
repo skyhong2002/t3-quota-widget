@@ -114,6 +114,7 @@ def account(source, settings, hub=()):
     pin = provider + '/t3:' + hashlib.sha256((source + ':' + expected).encode()).hexdigest()
     result = {'id': pin, 'provider': provider, 'label': config['displayName']}
     if not config.get('enabled'):
+        result['staleReason'] = 'turnedOff'   # on purpose, so neither a refresh nor the person has to fix it
         return result
     try:
         data = json.loads((CACHE / (source + '.json')).read_text())
@@ -121,20 +122,23 @@ def account(source, settings, hub=()):
         data = {}
     auth = data.get('auth') or {}
     usage = None
-    if data.get('driver') == config['driver'] and (auth.get('email') or '').strip().lower() == expected:
+    if data.get('driver') == config['driver'] and auth.get('status') == 'unauthenticated':
+        result['staleReason'] = 'signedOut'
+    elif data.get('driver') == config['driver'] and (auth.get('email') or '').strip().lower() == expected:
         limits = data.get('usageLimits') or {}
         result['plan'] = auth.get('label') or auth.get('type')
         credits = credits_from(limits)
         if credits:
             result['resetCredits'] = credits
         usage = usage_from(provider, limits)
-    elif data.get('driver') == config['driver'] and auth.get('status') == 'unauthenticated':
-        result['staleReason'] = 'signedOut'
     for entry in hub:
         if entry.get('driver') != config['driver'] or (entry.get('email') or '').strip().lower() != expected:
             continue
         limits = entry.get('usageLimits') or {}
         remote = usage_from(provider, limits)
+        # A cached hub can outlive the login. Only a current reading may stand in for it.
+        if remote and result.get('staleReason') == 'signedOut' and time.time() - epoch(remote['updatedAt']) > 900:
+            continue
         if newer(remote, usage):
             usage = dict(remote, source='hub')
             credits = credits_from(limits)
@@ -264,7 +268,8 @@ def ledger(state):
         return values[index] if index < len(values) else 0
 
     days = [{'day': labels[i][5:].replace('-', '/'),
-             **{provider: round(spend_on(series.get(provider, []), i), 2) for provider in providers}}
+             **{provider: round(spend_on(series.get(provider, []), i), 2) for provider in providers},
+             'other': round(sum(spend_on(values, i) for provider, values in series.items() if provider not in providers), 2)}
             for i in range(max(0, len(labels) - 14), len(labels))]
     token_days = None
     if token_series is not None:
@@ -303,7 +308,7 @@ def ledger(state):
 
 def gateway_usage(gateway, now, alias='sky-fast'):
     """Publish a rolling usage estimate separately from live gateway attempts."""
-    fast = ((gateway or {}).get('aliases') or {}).get(alias)
+    fast = ((gateway or {}).get('aliases7') or {}).get(alias)
     if not isinstance(fast, dict):
         return None
     def counts(row, fields):
@@ -311,8 +316,8 @@ def gateway_usage(gateway, now, alias='sky-fast'):
             return None
         return {k: row[k] for k in fields}
     window = fast.get('window_start')
-    if type(window) is not int or not 0 <= window <= now:
-        return None  # Never label a legacy daily snapshot as a 30-day total.
+    if type(window) is not int or window != (int(now) // 600 - 7 * 24 * 6 + 1) * 600:
+        return None  # Never label a legacy daily snapshot as a 7-day total.
     def coverage(since):
         if type(since) is int and window < since <= now + 60:
             return time.strftime('%m/%d %H:%M', time.localtime(since))
@@ -320,13 +325,14 @@ def gateway_usage(gateway, now, alias='sky-fast'):
     usage = counts(fast, ('ok', 'failed', 'fresh', 'engines'))
     if not usage:
         return None
+    usage['days'] = 7
     usage['partial'] = bool(fast.get('partial') or fast['fresh'] < fast['engines'])
     usage['callsStart'] = coverage(fast.get('calls_since'))
     meter = fast.get('meter') or {}
     status = counts(meter, ('fresh', 'since'))
     if not status or not status['fresh'] or status['since'] > now + 60:
         return usage
-    source = meter.get('rolling30')
+    source = meter.get('rolling7')
     amount = counts(source, ('input', 'cached', 'output'))
     if not amount or amount['cached'] > amount['input']:
         return usage
@@ -372,7 +378,9 @@ def upstream(gateway):
 
 def pace(accounts, now=None):
     """How fast every T3 account burns each window, as a straight line from the window start.
-    runsOutIn is set only when the window would run out before it resets (0 when it already has)."""
+    Times are clock times, because the snapshot is drawn some minutes after it is written. runsOutAt is set only
+    when the window would run out before it resets. forecast is False when that cannot be told: the window has
+    barely started, or T3 did not say how long it is or when it resets. A window with 0% left needs no forecast."""
     now = time.time() if now is None else now
     result = []
     for account in accounts:
@@ -382,27 +390,27 @@ def pace(accounts, now=None):
         windows = []
         for row in usage['usageRows']:
             rate = row['window']
-            if not rate.get('resetsAt') or not rate.get('windowMinutes'):
-                continue
-            length = rate['windowMinutes'] * 60
-            resets_in = dt.datetime.fromisoformat(rate['resetsAt'].replace('Z', '+00:00')).timestamp() - now
-            if resets_in <= 0:
+            used, minutes = rate['usedPercent'], rate.get('windowMinutes')
+            resets_in = epoch(rate['resetsAt']) - now if rate.get('resetsAt') else None
+            if resets_in is not None and resets_in <= 0:
                 continue   # reset since it was read; the old percentage no longer says anything
-            elapsed = max(0.0, length - resets_in)
-            used = rate['usedPercent']
-            runs_out = None
-            if used >= 100:
-                runs_out = 0
-            elif used > 0 and elapsed >= length * 0.05:   # too early in the window to project
-                eta = (100 - used) * elapsed / used
-                runs_out = round(eta) if eta < resets_in else None
-            windows.append({'title': row['title'], 'percentLeft': max(0, 100 - used),
-                            'elapsedPercent': round(100 * elapsed / length, 1), 'resetsIn': round(resets_in), 'runsOutIn': runs_out})
+            timed = bool(minutes) and resets_in is not None
+            runs_out, forecast = None, used >= 100 or (used <= 0 and timed)
+            if not forecast and timed:
+                length = minutes * 60
+                # Measured when the quota was read: an old percentage must not push the projection later every time.
+                read = min(now, epoch(usage['updatedAt']))
+                elapsed = max(0.0, length - (resets_in + now - read))
+                if elapsed >= length * 0.05:   # earlier than this is too early to project
+                    forecast = True
+                    eta = (100 - used) * elapsed / used
+                    runs_out = utc(read + eta) if read + eta < now + resets_in else None
+            windows.append({'title': row['title'], 'percentLeft': max(0, 100 - used), 'windowMinutes': minutes,
+                            'resetsAt': rate.get('resetsAt'), 'runsOutAt': runs_out, 'forecast': forecast})
         if windows:
-            worst = min(range(len(windows)), key=lambda i: (windows[i]['runsOutIn'] is None, windows[i]['runsOutIn'] or 0, windows[i]['percentLeft']))
-            result.append({'provider': account['provider'], 'name': account['label'].split('@')[0],
+            result.append({'id': account['id'], 'provider': account['provider'], 'name': account['label'].split('@')[0],
                            'plan': (account.get('plan') or '').replace(' Subscription', ''),
-                           'updatedAt': usage['updatedAt'], 'worst': worst, 'windows': windows})
+                           'updatedAt': usage['updatedAt'], 'windows': windows})
     return result
 
 
@@ -419,10 +427,13 @@ def should_nudge(accounts, now=None):
     """True when T3 has stopped refreshing quotas and we have not asked it to recently.
     T3 only refreshes while one of its windows reports activity, and that report can stop after sleep."""
     now = time.time() if now is None else now
+    # An account with a known reason (turned off, signed out here, usage access off) is not something a refresh can fix.
+    fixable = [a for a in accounts if not a.get('staleReason')]
+    if accounts and not fixable:
+        return False
     # No quota at all means every T3 check failed (or never ran); nothing else would retry, so that is stale too.
     # A failed account keeps its last good quota, so its old updatedAt counts here.
-    # An account with a known reason (signed out here, usage access off) is not something a refresh can fix.
-    checked = [epoch(a['usage']['updatedAt']) for a in accounts if a.get('usage') and not a.get('staleReason')] or [0]
+    checked = [epoch(a['usage']['updatedAt']) for a in fixable if a.get('usage')] or [0]
     if now - min(checked) <= NUDGE_AFTER:
         return False
     try:
@@ -440,7 +451,7 @@ def record_nudge(now, result):
 
 
 def keep_last_good(accounts):
-    """When T3 reports an error for an account, show its last good quota; its old updatedAt marks it stale."""
+    """Retain quotas through transient failures, but never restore a signed-out session."""
     try:
         saved = json.loads(LAST_GOOD.read_text())
     except (OSError, ValueError):
@@ -448,14 +459,19 @@ def keep_last_good(accounts):
     result = []
     for account in accounts:
         previous = saved.get(account['id']) or {}
-        if account.get('usage'):
+        if account.get('staleReason') == 'signedOut':
+            # No previous plan, credits or quota should return if the next check also fails.
+            # A matching hub reading, if present, is already on this account.
+            saved.pop(account['id'], None)
+        elif account.get('usage'):
             # A hub reports a generic plan name or none; keep the one T3 last saw.
             if not account.get('plan') and previous.get('plan'):
                 account = dict(account, plan=previous['plan'])
             saved[account['id']] = {key: value for key, value in account.items() if key != 'staleReason'}
         elif previous and account.get('staleReason') != 'verifyAccount':
             reason = account.get('staleReason')
-            account = dict(previous, staleReason=reason) if reason else previous
+            # cached: these numbers are from before the reason, unlike a hub's reading that comes with one
+            account = dict(previous, staleReason=reason, cached=True) if reason else previous
         result.append(account)
     LAST_GOOD.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile('w', dir=LAST_GOOD.parent, delete=False) as tmp:
@@ -641,11 +657,15 @@ def agy_account(settings, email, hub=(), *, require_email=False):
     expected = email.strip().lower()
     pin = 'agy/t3:' + hashlib.sha256(expected.encode()).hexdigest()
     result = {'id': pin, 'provider': 'agy', 'label': email}
+    on = off = False
     usage = None
     for source, config in (settings.get('providerInstances') or {}).items():
-        if config.get('driver') != 'antigravity' or not config.get('enabled') or \
-                (config.get('displayName') or '').strip().lower() != expected:
+        if config.get('driver') != 'antigravity' or (config.get('displayName') or '').strip().lower() != expected:
             continue
+        if not config.get('enabled'):
+            off = True
+            continue
+        on = True
         try:
             data = json.loads((CACHE / (source + '.json')).read_text())
             if data.get('driver', 'antigravity') != 'antigravity' or data.get('instanceId', source) != source:
@@ -660,12 +680,16 @@ def agy_account(settings, email, hub=(), *, require_email=False):
             continue
         if limits.get('needsUsageAccess'):
             result['staleReason'] = 'usageAccess'
+            continue  # The native rows predate access loss. A matching hub may still have a reading.
         try:
             native = usage_from('agy', limits, AGY_WINDOWS)
         except (KeyError, ValueError, TypeError):
             native = None
         if newer(native, usage):
             usage = native
+    if off and not on:
+        result['staleReason'] = 'turnedOff'
+        return result
     for entry in hub:
         if entry.get('driver') != 'antigravity':
             continue

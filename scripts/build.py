@@ -8,12 +8,17 @@ for folder in (app/'Contents/MacOS', app/'Contents/Resources', ext/'Contents/Mac
     folder.mkdir(parents=True, exist_ok=True)
 def run(*args):
     subprocess.run(args, check=True)
-run('swiftc', '-target', 'arm64-apple-macos14.0', '-parse-as-library', '-application-extension', str(root/'Sources/Widget.swift'), str(root/'Sources/LedgerWidgets.swift'), '-o', str(ext/'Contents/MacOS/T3Widget'), '-framework', 'WidgetKit', '-framework', 'SwiftUI', '-Xlinker', '-e', '-Xlinker', '_NSExtensionMain')
+run('swiftc', '-target', 'arm64-apple-macos14.0', '-parse-as-library', '-application-extension', str(root/'Sources/Widget.swift'), str(root/'Sources/LedgerWidgets.swift'), str(root/'Sources/Logos.swift'), '-o', str(ext/'Contents/MacOS/T3Widget'), '-framework', 'WidgetKit', '-framework', 'SwiftUI', '-Xlinker', '-e', '-Xlinker', '_NSExtensionMain')
 run('swiftc', str(root/'Sources/Host.swift'), '-o', str(app/'Contents/MacOS/T3Host'), '-framework', 'WidgetKit', '-framework', 'AppKit')
 shutil.copy2(root/'scripts/reader.py', app/'Contents/Resources/reader.py')
-base = dict(CFBundleVersion='26', CFBundleShortVersionString='1.18.0', LSMinimumSystemVersion='14.0', CFBundleSupportedPlatforms=['MacOSX'], DTPlatformName='macosx', DTSDKName='macosx27.0')
-(app/'Contents/Info.plist').write_bytes(plistlib.dumps(dict(base, CFBundlePackageType='APPL', CFBundleIdentifier='tw.skyhong.t3usage', CFBundleExecutable='T3Host', CFBundleName='T3 帳號額度 Widget', LSUIElement=True)))
-(ext/'Contents/Info.plist').write_bytes(plistlib.dumps(dict(base, CFBundlePackageType='XPC!', CFBundleIdentifier='tw.skyhong.t3usage.widget', CFBundleExecutable='T3Widget', CFBundleName='T3 帳號額度', NSExtension={'NSExtensionPointIdentifier':'com.apple.widgetkit-extension'})))
+base = dict(CFBundleDevelopmentRegion='en', CFBundleVersion='27', CFBundleShortVersionString='1.19.0', LSMinimumSystemVersion='14.0', CFBundleSupportedPlatforms=['MacOSX'], DTPlatformName='macosx', DTSDKName='macosx27.0')
+(app/'Contents/Info.plist').write_bytes(plistlib.dumps(dict(base, CFBundlePackageType='APPL', CFBundleIdentifier='tw.skyhong.t3usage', CFBundleExecutable='T3Host', CFBundleName='T3 帳號額度 Widget', CFBundleDisplayName='T3 帳號額度 Widget', LSHasLocalizedDisplayName=True, CFBundleURLTypes=[{'CFBundleURLName': 'tw.skyhong.t3usage', 'CFBundleURLSchemes': ['t3quota']}], LSUIElement=True)))
+(ext/'Contents/Info.plist').write_bytes(plistlib.dumps(dict(base, CFBundlePackageType='XPC!', CFBundleIdentifier='tw.skyhong.t3usage.widget', CFBundleExecutable='T3Widget', CFBundleName='T3 帳號額度', CFBundleDisplayName='T3 帳號額度', NSExtension={'NSExtensionPointIdentifier':'com.apple.widgetkit-extension'})))
+# Finder, Spotlight and the widget gallery show the name in the Mac's language.
+for bundle, zh, en in ((app, 'T3 帳號額度 Widget', 'T3 Quota Widget'), (ext, 'T3 帳號額度', 'T3 Quota')):
+    for language, name in (('zh-Hant', zh), ('en', en)):
+        folder = bundle/'Contents/Resources'/(language + '.lproj'); folder.mkdir(parents=True, exist_ok=True)
+        (folder/'InfoPlist.strings').write_text('CFBundleDisplayName = "%s";\nCFBundleName = "%s";\n' % (name, name))
 def sign(bundle, ent):
     run('codesign', '--force', '--sign', '-', '--entitlements', str(root/ent), str(bundle))
 sign(ext, 'widget.entitlements'); sign(app, 'host.entitlements')
