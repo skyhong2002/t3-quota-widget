@@ -353,6 +353,24 @@ class ReaderTest(unittest.TestCase):
         self.assertTrue(seen['auth'])
         self.assertEqual(seen['path'], b'/ws?orchestrationProtocol=2')
         self.assertEqual((seen['request']['tag'], seen['request']['payload']), ('server.refreshProviders', {}))
+    def test_t3_prefers_desktop_launcher_over_standalone_cli(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = pathlib.Path(directory)
+            standalone, desktop = home/'.local/bin/t3', home/'.t3/bin/t3'
+            for cli in (standalone, desktop):
+                cli.parent.mkdir(parents=True)
+                cli.touch()
+            standalone.chmod(0o755)
+            self.assertEqual(r.t3_cli(home), standalone)
+            desktop.chmod(0o755)
+            self.assertEqual(r.t3_cli(home), desktop)
+            standalone.unlink()
+            self.assertEqual(r.t3_cli(home), desktop)
+            desktop.unlink()
+            with patch.object(r, 'T3', r.t3_cli(home)), patch.object(r.subprocess, 'Popen') as launch:
+                r.nudge([], now=10000)
+                launch.assert_not_called()
+
     def test_refresh_revokes_its_token_even_when_t3_is_unreachable(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory); old = (r.T3, r.T3_RUNTIME)

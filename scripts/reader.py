@@ -25,12 +25,23 @@ COMPUTAI = ROOT / '.local/bin/computai'
 SPEND_CACHE = ROOT / 'Library/Application Support/T3UsageDesktop/spend.json'
 SPEND_EVERY = 300
 STATE_URL = 'http://127.0.0.1:8765/api/state'
-T3 = ROOT / '.local/bin/t3'
 T3_RUNTIME = ROOT / '.t3/userdata/server-runtime.json'
 NUDGE_STATE = ROOT / 'Library/Application Support/T3UsageDesktop/nudge.json'
 LAST_GOOD = ROOT / 'Library/Application Support/T3UsageDesktop/last-good.json'
 NUDGE_AFTER = 600   # T3 refreshes every 5 minutes; two missed rounds means it has stopped
 NUDGE_EVERY = 600
+
+
+def t3_cli(home):
+    # The desktop launcher follows app updates. A standalone CLI can lag behind
+    # the running server's database migrations and fail to issue a session.
+    desktop = home / '.t3/bin/t3'
+    if desktop.is_file() and os.access(desktop, os.X_OK):
+        return desktop
+    return home / '.local/bin/t3'
+
+
+T3 = t3_cli(ROOT)
 
 
 def iso(value):
@@ -457,7 +468,7 @@ def keep_last_good(accounts):
 def nudge(accounts, now=None):
     """Refresh T3 in a detached process so the snapshot is not held up; the next snapshot reads the result."""
     now = time.time() if now is None else now
-    if not T3.exists() or not should_nudge(accounts, now):
+    if not T3.is_file() or not os.access(T3, os.X_OK) or not should_nudge(accounts, now):
         return
     record_nudge(now, 'started')
     subprocess.Popen([sys.executable, str(Path(__file__).resolve()), '--refresh-t3'], start_new_session=True,

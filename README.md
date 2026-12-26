@@ -158,6 +158,8 @@ When nothing can refresh an account, the card says what to do instead of a gener
 
 Accounts with one of these reasons don't trigger the automatic T3 refresh, because a refresh can't fix them.
 
+For refresh requests and hub reads, the widget prefers the desktop launcher at `~/.t3/bin/t3` so the CLI follows T3 Code updates. If that launcher is missing or isn't executable, the widget uses `~/.local/bin/t3`.
+
 ## Configuration
 
 ### Accounts
