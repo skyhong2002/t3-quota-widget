@@ -581,6 +581,7 @@ def agy_account(settings, email, hub=()):
             continue
         if limits.get('needsUsageAccess'):
             result['staleReason'] = 'usageAccess'
+            continue  # The native rows predate access loss. A matching hub may still have a reading.
         try:
             native = usage_from('agy', limits, AGY_WINDOWS)
         except (KeyError, ValueError, TypeError):

@@ -198,7 +198,7 @@ def jobs():
         result += [job(widget, family, state) for state in states]
         result += [job(widget, family, state, 'zh', 'light') for state in states]
         result.append(job(widget, family, main, 'en', 'dark', 'vibrant', tag='-vibrant'))
-        result += [job(widget, family, state, 'en', 'dark', sizes=NARROW, tag='-narrow') 
+        result += [job(widget, family, state, 'en', 'dark', sizes=NARROW, tag='-narrow')
                    for state in states if state in (main, 'mixed', 'long') or widget in ('limit-pace', 'account-quotas', 'account') and state in ('no-length', 'old-reasons', 'before-reset')]
     return result
 

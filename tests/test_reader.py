@@ -38,6 +38,24 @@ class ReaderTest(unittest.TestCase):
             self.assertNotIn('source', account['usage'])
             self.assertEqual(account['usage']['usageRows'][0]['percentLeft'], 60)
 
+    def test_agy_rows_after_access_loss_do_not_replace_the_last_good_reading(self):
+        email = 'pinned@example.test'
+        settings = {'providerInstances': {'agy': {'driver': 'antigravity', 'enabled': True, 'displayName': email}}}
+        limits = {'checkedAt': r.utc(1000), 'windows': [{'id': 'gemini-5h', 'usedPercent': 10}]}
+        with tempfile.TemporaryDirectory() as directory, patch.object(r, 'CACHE', pathlib.Path(directory)), \
+                patch.object(r, 'LAST_GOOD', pathlib.Path(directory) / 'last-good.json'):
+            cache = r.CACHE / 'agy.json'
+            cache.write_text(json.dumps({'usageLimits': limits}))
+            good = r.keep_last_good([r.agy_account(settings, email)])[0]
+            cache.write_text(json.dumps({'usageLimits': dict(limits, checkedAt=r.utc(1060), needsUsageAccess=True)}))
+            blocked = r.agy_account(settings, email)
+            self.assertNotIn('usage', blocked)
+            self.assertEqual(r.keep_last_good([blocked]), [dict(good, staleReason='usageAccess', cached=True)])
+            hub = [{'driver': 'antigravity', 'email': email, 'usageLimits': dict(limits, checkedAt=r.utc(1030))}]
+            current = r.keep_last_good([r.agy_account(settings, email, hub)])[0]
+            self.assertEqual(current['usage']['source'], 'hub')
+            self.assertNotIn('cached', current)
+
     def test_signed_out_account_is_filled_in_by_a_hub_that_still_reads_it(self):
         config = {'providerInstances': {'claude-work': {'driver': 'claudeAgent', 'displayName': 'Me@Example.test', 'enabled': True}}}
         windows = [{'id': 'seven_day', 'label': 'Weekly', 'usedPercent': 47, 'resetsAt': '2026-12-14T00:00:00Z'}]
