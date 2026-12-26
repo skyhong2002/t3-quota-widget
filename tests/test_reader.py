@@ -38,6 +38,24 @@ class ReaderTest(unittest.TestCase):
             self.assertNotIn('source', account['usage'])
             self.assertEqual(account['usage']['usageRows'][0]['percentLeft'], 60)
 
+    def test_agy_rows_after_access_loss_do_not_replace_the_last_good_reading(self):
+        email = 'pinned@example.test'
+        settings = {'providerInstances': {'agy': {'driver': 'antigravity', 'enabled': True, 'displayName': email}}}
+        limits = {'checkedAt': r.utc(1000), 'windows': [{'id': 'gemini-5h', 'usedPercent': 10}]}
+        with tempfile.TemporaryDirectory() as directory, patch.object(r, 'CACHE', pathlib.Path(directory)), \
+                patch.object(r, 'LAST_GOOD', pathlib.Path(directory) / 'last-good.json'):
+            cache = r.CACHE / 'agy.json'
+            cache.write_text(json.dumps({'usageLimits': limits}))
+            good = r.keep_last_good([r.agy_account(settings, email)])[0]
+            cache.write_text(json.dumps({'usageLimits': dict(limits, checkedAt=r.utc(1060), needsUsageAccess=True)}))
+            blocked = r.agy_account(settings, email)
+            self.assertNotIn('usage', blocked)
+            self.assertEqual(r.keep_last_good([blocked]), [dict(good, staleReason='usageAccess', cached=True)])
+            hub = [{'driver': 'antigravity', 'email': email, 'usageLimits': dict(limits, checkedAt=r.utc(1030))}]
+            current = r.keep_last_good([r.agy_account(settings, email, hub)])[0]
+            self.assertEqual(current['usage']['source'], 'hub')
+            self.assertNotIn('cached', current)
+
     def test_signed_out_account_is_filled_in_by_a_hub_that_still_reads_it(self):
         config = {'providerInstances': {'claude-work': {'driver': 'claudeAgent', 'displayName': 'Me@Example.test', 'enabled': True}}}
         windows = [{'id': 'seven_day', 'label': 'Weekly', 'usedPercent': 47, 'resetsAt': '2026-12-14T00:00:00Z'}]
@@ -122,7 +140,7 @@ class ReaderTest(unittest.TestCase):
                               {'machine': 'nas', 'stale': True, 'cpu_pct': None, 'gpu_util': 0.0, 'gpus': [], 'mem_total': 0, 'power_w': None}],
                  'timeline': {'rows': [{'label': 'secret-project@mbp'}]}}
         l = r.ledger(state)
-        self.assertEqual((l['yesterdayUSD'], l['projectedUSD'], l['days'][-1]), (4, 30, {'day': '10/04', 'claude': 2, 'codex': 0, 'gemini': 0}))
+        self.assertEqual((l['yesterdayUSD'], l['projectedUSD'], l['days'][-1]), (4, 30, {'day': '10/04', 'claude': 2, 'codex': 0, 'gemini': 0, 'other': 0}))
         self.assertEqual([d['name'] for d in l['devices']], ['mbp', 'mini'])
         self.assertEqual(l['machines'][0], {'name': 'gpu-box', 'online': True, 'cpu': 12, 'gpu': 50, 'memory': 25, 'watts': 100})
         self.assertEqual(l['machines'][1], {'name': 'nas', 'online': False, 'cpu': 0, 'gpu': None, 'memory': None, 'watts': None})
@@ -132,7 +150,7 @@ class ReaderTest(unittest.TestCase):
                            'sources': {'claude': [1, 2], 'codex': [3, 4], 'gemini': [5, 6],
                                        'openai-api': [7, 8]}}}
         ledger = r.ledger(state)
-        self.assertEqual(ledger['days'][-1], {'day': '11/21', 'claude': 2, 'codex': 4, 'gemini': 6})
+        self.assertEqual(ledger['days'][-1], {'day': '11/21', 'claude': 2, 'codex': 4, 'gemini': 6, 'other': 8})
         self.assertEqual(ledger['yesterdayUSD'], 16)
         self.assertIsNone(ledger['tokenDays'])
 
@@ -182,22 +200,75 @@ class ReaderTest(unittest.TestCase):
         def row(title, used, resets_in_minutes, minutes):
             return {'title': title, 'window': {'usedPercent': used, 'windowMinutes': minutes,
                     'resetsAt': r.utc(1000 * 60 + resets_in_minutes * 60)}}
-        accounts = [{'provider': 'claude', 'label': 'me@example.test', 'plan': 'Claude Max Subscription',
-                     'usage': {'updatedAt': 'x', 'usageRows': [row('Session', 50, 200, 300), row('Weekly · Fable', 10, 5000, 10080),
+        accounts = [{'id': 'claude/1', 'provider': 'claude', 'label': 'me@example.test', 'plan': 'Claude Max Subscription',
+                     'usage': {'updatedAt': r.utc(1000 * 60), 'usageRows': [row('Session', 50, 200, 300), row('Weekly · Fable', 10, 5000, 10080),
                                                                row('Weekly', 100, 60, 10080), row('Weekly', 1, 10079, 10080),
                                                                row('Weekly', 30, 0, 10080)]}},
-                    {'provider': 'agy', 'label': 'old', 'usage': {'updatedAt': 'x', 'usageRows': [row('Session', 5, -1, 300)]}},
+                    {'id': 'agy/1', 'provider': 'agy', 'label': 'old', 'usage': {'updatedAt': r.utc(1000 * 60), 'usageRows': [row('Session', 5, -1, 300)]}},
                     {'provider': 'codex', 'label': 'other', 'usage': None}]
         p = r.pace(accounts, now=1000 * 60)
         self.assertEqual(len(p), 1)
         a = p[0]
-        self.assertEqual((a['name'], a['plan']), ('me', 'Claude Max'))
+        self.assertEqual((a['id'], a['name'], a['plan']), ('claude/1', 'me', 'Claude Max'))
         session, fable, spent, fresh = a['windows']
-        self.assertEqual((session['title'], session['runsOutIn']), ('Session', 6000))   # 50% in 100 min -> 100 more min, reset in 200
-        self.assertEqual((fable['title'], fable['runsOutIn']), ('Weekly · Fable', None))
-        self.assertEqual((spent['runsOutIn'], spent['percentLeft']), (0, 0))
-        self.assertIsNone(fresh['runsOutIn'])                                        # too early in the window to project
-        self.assertEqual(a['worst'], 2)
+        self.assertEqual((session['title'], session['runsOutAt']), ('Session', r.utc(1000 * 60 + 6000)))   # 50% in 100 min -> 100 more min, reset in 200
+        self.assertEqual((fable['title'], fable['runsOutAt'], fable['forecast']), ('Weekly · Fable', None, True))
+        self.assertEqual((spent['percentLeft'], spent['forecast']), (0, True))
+        self.assertEqual((fresh['runsOutAt'], fresh['forecast']), (None, False))     # too early in the window to project
+
+    def test_an_account_turned_off_in_t3_is_explained_and_never_refreshed(self):
+        settings = {'providerInstances': {'claudeAgent': {'driver': 'claudeAgent', 'enabled': False, 'displayName': 'off@example.test'}}}
+        account = r.account('claudeAgent', settings)
+        self.assertEqual(account['staleReason'], 'turnedOff')
+        fresh = {'usage': {'updatedAt': r.utc(10000)}}
+        email = 'pinned@example.test'
+        off = {'driver': 'antigravity', 'enabled': False, 'displayName': email}
+        self.assertEqual(r.agy_account({'providerInstances': {'a': off}}, email)['staleReason'], 'turnedOff')
+        self.assertNotIn('staleReason', r.agy_account({'providerInstances': {'a': off, 'b': dict(off, enabled=True)}}, email))
+        hub = [{'driver': 'antigravity', 'email': email, 'usageLimits': {'checkedAt': r.utc(10000), 'windows': [{'id': 'gemini-5h', 'usedPercent': 10}]}}]
+        account = r.agy_account({'providerInstances': {'a': off}}, email, hub)
+        self.assertEqual((account['staleReason'], 'usage' in account), ('turnedOff', False), 'a hub does not turn it back on')
+        self.assertFalse(r.should_nudge([fresh, dict(account, usage={'updatedAt': r.utc(0)})], now=10000))
+
+    def test_pace_keeps_a_used_up_window_without_a_length_and_says_when_it_cannot_project(self):
+        def limits(*windows):
+            return r.usage_from('claude', {'checkedAt': r.utc(1000 * 60), 'windows': [
+                dict(window, id=str(i), label=label) for i, (label, window) in enumerate(windows)]})
+        def reset(minutes):
+            return r.utc((1000 + minutes) * 60)
+        def windows(*given):
+            result = r.pace([{'id': 'a', 'provider': 'claude', 'label': 'a@example.test', 'usage': limits(*given)}], now=1000 * 60)
+            return result[0]['windows'] if result else None
+        used_up = ('Session', {'usedPercent': 100, 'resetsAt': reset(90)})
+        session, weekly = windows(used_up, ('Weekly', {'usedPercent': 9, 'resetsAt': reset(5040), 'windowDurationMins': 10080}))
+        self.assertEqual((session['percentLeft'], session['resetsAt'], session['windowMinutes']), (0, reset(90), None))
+        self.assertEqual((weekly['runsOutAt'], weekly['forecast']), (None, True))
+        self.assertEqual([window['title'] for window in windows(used_up)], ['Session'])
+        early, = windows(('Session', {'usedPercent': 94, 'resetsAt': reset(295), 'windowDurationMins': 300}))
+        self.assertEqual((early['runsOutAt'], early['forecast']), (None, False), '5 minutes in is too early to call it safe')
+        unused, = windows(('Session', {'usedPercent': 0, 'resetsAt': reset(299), 'windowDurationMins': 300}))
+        self.assertTrue(unused['forecast'], 'nothing is being used')
+        for unknown in ({'usedPercent': 40, 'resetsAt': reset(90)}, {'usedPercent': 40, 'windowDurationMins': 300}, {'usedPercent': 0}):
+            self.assertFalse(windows(('Session', unknown))[0]['forecast'])
+        late, = windows(('Session', {'usedPercent': 50, 'resetsAt': reset(200), 'windowDurationMins': 300}))
+        self.assertEqual(late['runsOutAt'], reset(100))
+        self.assertIsNone(windows(('Session', {'usedPercent': 100, 'resetsAt': reset(0)})), 'it has reset')
+        # Ten minutes later, from the same reading, the projection has not moved.
+        account = {'id': 'a', 'provider': 'claude', 'label': 'a@example.test', 'usage': limits(('Session', {'usedPercent': 50, 'resetsAt': reset(200), 'windowDurationMins': 300}))}
+        self.assertEqual(r.pace([account], now=1010 * 60)[0]['windows'][0]['runsOutAt'], reset(100))
+
+    def test_accounts_a_refresh_cannot_fix_never_ask_for_one(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(r, 'NUDGE_STATE', pathlib.Path(directory) / 'nudge.json'):
+            off = {'label': 'off', 'staleReason': 'turnedOff'}
+            self.assertFalse(r.should_nudge([off, dict(off)], now=10000))
+            self.assertFalse(r.should_nudge([off, {'staleReason': 'signedOut', 'usage': {'updatedAt': r.utc(0)}}], now=10000))
+            self.assertTrue(r.should_nudge([off, {'label': 'never read'}], now=10000))
+            # Turned off right after a reading: the last quota is kept, with the reason.
+            with patch.object(r, 'LAST_GOOD', pathlib.Path(directory) / 'last-good.json'):
+                r.keep_last_good([{'id': 'a', 'label': 'x', 'usage': {'updatedAt': r.utc(9900), 'usageRows': []}}])
+                kept, = r.keep_last_good([{'id': 'a', 'label': 'x', 'staleReason': 'turnedOff'}])
+            self.assertEqual((kept['staleReason'], kept['usage']['updatedAt']), ('turnedOff', r.utc(9900)))
+
     def test_nudge_only_when_t3_stopped_and_not_asked_recently(self):
         with tempfile.TemporaryDirectory() as directory:
             old = r.NUDGE_STATE; r.NUDGE_STATE = pathlib.Path(directory)/'nudge.json'
@@ -225,7 +296,7 @@ class ReaderTest(unittest.TestCase):
                 self.assertEqual(r.LAST_GOOD.stat().st_mode & 0o777, 0o600)
                 # A failed check keeps its reason on the old quota; a hub read without a plan keeps the saved one.
                 self.assertEqual(r.keep_last_good([{'id': 'a', 'label': 'x', 'staleReason': 'signedOut'}]),
-                                 [dict(newer, staleReason='signedOut')])
+                                 [dict(newer, staleReason='signedOut', cached=True)])
                 from_hub = {'id': 'a', 'label': 'x', 'staleReason': 'signedOut', 'usage': {'updatedAt': r.utc(3000), 'usageRows': []}}
                 self.assertEqual(r.keep_last_good([from_hub])[0]['plan'], 'Max')
                 self.assertNotIn('staleReason', json.loads(r.LAST_GOOD.read_text())['a'])
