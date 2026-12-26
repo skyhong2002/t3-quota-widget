@@ -250,7 +250,7 @@ extension Account {
     /// Turned off, cut off, old, or never read: its numbers can't be trusted to describe now.
     func needsUpdate(at date: Date) -> Bool { off || cutOff || isStale(usage?.updatedAt, at: date) }
     /// Whether the person has to do something. The app keeps asking T3 to refresh, so old data only becomes
-    /// theirs to fix after an hour. The alert in Host.swift uses the same rule.
+    /// theirs to fix after an hour.
     func needsPerson(at date: Date) -> Bool {
         switch staleReason {
         case _ where !needsUpdate(at: date): false

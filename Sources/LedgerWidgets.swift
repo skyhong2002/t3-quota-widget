@@ -4,10 +4,10 @@ import WidgetKit
 // Widgets drawn from the running ComputAI dashboard (computai --web): machines, spend per device and
 // the last 14 days. Limit Pace (用量步調) is projected from the T3 quotas of every account.
 
-/// Opens the app on ComputAI's own help when that is what a widget is missing.
+/// Link to installation only when the card explicitly offers a download.
 func setupLink(_ entry: Entry, needsDashboard: Bool = true) -> URL? {
-    let checked = needsDashboard ? entry.ledger?.updatedAt : entry.spend?.updatedAt
-    return isStale(checked, at: entry.date) ? URL(string: "t3quota://computai") : nil
+    guard entry.spend == nil, !needsDashboard || entry.ledger == nil else { return nil }
+    return URL(string: "https://github.com/Sean-Hawks/computai")
 }
 /// Two different situations: ComputAI's command line already works and only the dashboard is missing, or there is no ComputAI yet.
 struct NoLedger: View {
@@ -17,9 +17,9 @@ struct NoLedger: View {
     var body: some View {
         let t = entry.t
         if entry.spend != nil {
-            Notice(title: t("儀表板未啟動", "Dashboard not running"), detail: t("在終端機執行：", "Run in Terminal:"), command: "computai --web", action: t("點一下複製指令", "Click to copy it"), k: k)
+            Notice(title: t("儀表板未啟動", "Dashboard not running"), detail: t("在終端機執行：", "Run in Terminal:"), command: "computai --web", k: k)
         } else {
-            Notice(title: t("需要 ComputAI", "Needs ComputAI"), detail: small ? t("統計花費的選用工具。", "Optional tool that tracks spend.") : t("統計花費與機器狀態的選用工具。", "An optional tool that tracks spend and machines."), action: t("點一下開始設定", "Click to set up"), k: k)
+            Notice(title: t("需要 ComputAI", "Needs ComputAI"), detail: small ? t("統計花費的選用工具。", "Optional tool that tracks spend.") : t("統計花費與機器狀態的選用工具。", "An optional tool that tracks spend and machines."), action: t("開啟下載頁", "Open download page"), k: k)
         }
     }
 }

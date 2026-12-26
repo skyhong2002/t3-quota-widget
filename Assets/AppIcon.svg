@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="face" x2="0.36" y2="1">
+      <stop stop-color="#303d5e"/><stop offset=".56" stop-color="#172039"/><stop offset="1" stop-color="#0c1022"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="#637395"/><stop offset=".52" stop-color="#26304e"/><stop offset="1" stop-color="#060817"/>
+    </linearGradient>
+    <linearGradient id="orange"><stop stop-color="#ffac62"/><stop offset="1" stop-color="#ff7148"/></linearGradient>
+    <linearGradient id="cyan"><stop stop-color="#5df2e2"/><stop offset="1" stop-color="#12bfd9"/></linearGradient>
+    <linearGradient id="violet"><stop stop-color="#c1abff"/><stop offset="1" stop-color="#9272ff"/></linearGradient>
+  </defs>
+  <path id="tile" d="M512 100H391C277 100 225 113 170 168S100 282 100 391V633C100 742 115 801 170 856S277 924 391 924H633C747 924 799 911 854 856S924 742 924 633V391C924 282 909 223 854 168S747 100 633 100Z" fill="url(#face)" stroke="url(#edge)" stroke-width="7"/>
+  <g fill="#f5f9ff">
+    <path d="M286 222H512V286H435V472H363V286H286Z"/>
+    <path d="M552 222H734V276L666 339C714 339 747 361 747 401C747 452 707 480 640 480C595 480 557 466 533 442L574 395C592 412 615 421 639 421C665 421 678 413 678 398C678 384 664 377 636 377H599V333L660 280H552Z"/>
+  </g>
+  <g fill="#343e59">
+    <rect x="230" y="543" width="564" height="66" rx="33"/>
+    <rect x="230" y="650" width="564" height="66" rx="33"/>
+    <rect x="230" y="757" width="564" height="66" rx="33"/>
+  </g>
+  <rect x="230" y="543" width="468" height="66" rx="33" fill="url(#orange)"/>
+  <rect x="230" y="650" width="287" height="66" rx="33" fill="url(#cyan)"/>
+  <rect x="230" y="757" width="382" height="66" rx="33" fill="url(#violet)"/>
+</svg>

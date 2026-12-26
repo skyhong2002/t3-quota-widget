@@ -7,7 +7,7 @@
 
 Native macOS desktop widgets for the Claude, Codex and Antigravity accounts you use in [T3 Code](https://t3.codes). Each widget shows how much quota is left and whether it will last until the next reset. If you also run [ComputAI](https://github.com/Sean-Hawks/computai), the widgets add what your usage would cost at API prices and how your machines are doing.
 
-There is no menu bar item and no dashboard window. Clicking a widget says whether every account is up to date and what to do for any that isn't; clicking one that is missing ComputAI's data helps set that up. A small background app reads data T3 Code already has, and WidgetKit draws it on your desktop.
+The background app reads data T3 Code already has. Clicking a widget requests a refresh silently. Account warnings and setup instructions stay on the cards. Only cards that explicitly offer to open T3 Code or the ComputAI download page take you there. There is no menu bar item or status dialog.
 
 ![Every widget, rendered from the widget code with synthetic accounts](docs/preview.png)
 
