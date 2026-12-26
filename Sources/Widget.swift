@@ -362,6 +362,7 @@ extension Entry {
     var moments: [Date] {
         let read = accounts.compactMap { $0.usage?.updatedAt } + [spend?.updatedAt, ledger?.updatedAt].compactMap { $0 }
         let turns = accounts.flatMap { $0.usage?.usageRows ?? [] }.compactMap(\.window.resetsAt) + pace.flatMap(\.windows).compactMap(\.runsOutAt)
+            + accounts.compactMap { $0.resetCredits?.nextExpiresAt }
         let clock = ISO8601DateFormatter()
         let times = turns.compactMap { clock.date(from: $0) } + read.compactMap { clock.date(from: $0) }.flatMap { [$0 + 901, $0 + 3601] }
             + stride(from: 300.0, through: 3600, by: 300).map { date + $0 }
@@ -537,20 +538,6 @@ struct Footer<Note: View>: View {
         else if seconds > 3600 && act { Status(text: t("請檢查 \(source)", "Check \(source)"), level: .warn) }
         else if seconds > 900 { Text(t("等待 \(source) 更新", "Waiting for \(source)")) }
         else { Text(brief ? t.clock(updatedAt) : t.updated(updatedAt)) }
-    }
-}
-
-/// What the mark on a QuotaBar means.
-struct MarkLegend: View {
-    let t: Words
-    let s: CGFloat
-    /// Explain the +2 after a window's name instead of what a short bar means, which the row already says in words.
-    var more = false
-    var body: some View {
-        HStack(spacing: 4 * s) {
-            Capsule().fill(Color.primary).frame(width: 2, height: 9 * s)
-            Text(more ? t("＝剩餘時間 · +2＝另有額度會用完", "= time left · +2 = more limits run out") : t("＝剩餘時間，色條較短就是用太快", "= time left. Shorter bar: used too fast"))
-        }.font(.system(size: 10 * s)).foregroundStyle(Ink.secondary).lineLimit(1)
     }
 }
 
@@ -731,7 +718,6 @@ struct Tile: View {
                 Spacer(minLength: 5 * s)
                 AccountList(entry: entry, s: s)
                 Spacer(minLength: 8 * s)
-                if !entry.allOld { MarkLegend(t: t, s: s).padding(.bottom, 3 * s) }
                 Footer(updatedAt: entry.newestCheck, source: "T3 Code", date: entry.date, t: t, act: entry.needsPerson, paused: entry.allOff, s: s) { short in
                     if let spend = entry.spend {
                         let old = isStale(spend.updatedAt, at: entry.date)
@@ -759,12 +745,40 @@ struct NoAccounts: View {
 }
 /// Its reset time has come, so the percentage belongs to a window that is over. LiveWindow draws the same line.
 func isDue(_ row: Quota, at date: Date) -> Bool { (age(row.window.resetsAt, at: date) ?? -.infinity) >= 0 }
-/// Codex reset credits, or nil when there are none to use.
+extension Account {
+    /// Missing or expired evidence is different from a reported zero.
+    func currentCredits(at date: Date) -> Credits? {
+        guard !needsUpdate(at: date), let credits = resetCredits else { return nil }
+        if credits.availableCount > 0, let expiry = credits.nextExpiresAt,
+           (age(expiry, at: date) ?? 0) >= 0 { return nil }
+        return credits
+    }
+
+    func nextReset(at date: Date, prioritizing urgent: LiveWindow? = nil) -> Quota? {
+        guard !needsUpdate(at: date), let rows = usage?.usageRows else { return nil }
+        let upcoming = rows.filter { (age($0.window.resetsAt, at: date) ?? 0) < 0 }
+        if let urgent, urgent.order != nil, let row = upcoming.first(where: { $0.title == urgent.title }) {
+            return row
+        }
+        // The reader normalizes these timestamps to ISO 8601 in UTC.
+        return upcoming.min { ($0.window.resetsAt ?? "") < ($1.window.resetsAt ?? "") }
+    }
+}
+
+extension Words {
+    /// The absolute date matters when comparing similar multi-day countdowns.
+    func resetTime(_ raw: String?) -> String {
+        guard let raw, let date = ISO8601DateFormatter().date(from: raw) else { return "" }
+        return date.formatted(.verbatim("\(month: .defaultDigits)/\(day: .defaultDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)", timeZone: .current, calendar: .init(identifier: .gregorian)))
+    }
+}
+
 func creditText(_ account: Account, at date: Date, t: Words) -> String? {
-    guard let credits = account.resetCredits, credits.availableCount > 0 else { return nil }
-    let count = t("重置券 \(credits.availableCount) 張", "\(credits.availableCount) reset credit\(credits.availableCount == 1 ? "" : "s")")
-    guard let expires = age(credits.nextExpiresAt, at: date), expires < 0 else { return count }
-    return t("\(count) · \(t.age(-expires))後到期", "\(count) · expire\(credits.availableCount == 1 ? "s" : "") in \(t.age(-expires))")
+    guard let credits = account.currentCredits(at: date) else { return nil }
+    let n = credits.availableCount
+    let count = t("可重置 \(n) 次", "\(n) reset credit\(n == 1 ? "" : "s")")
+    guard n > 0, let expiry = credits.nextExpiresAt else { return count }
+    return t("\(count) · \(t.resetTime(expiry)) 到期", "\(count) · \(n == 1 ? "expires" : "next expires") \(t.resetTime(expiry))")
 }
 struct T3QuotaWidget: Widget {
     var body: some WidgetConfiguration {
@@ -838,7 +852,10 @@ struct SingleTile: View {
                 else if old && account.staleReason != nil { Status(text: t.step(account.staleReason), level: .warn).font(.system(size: 10 * s)) }
                 else {
                     Footer(updatedAt: usage.updatedAt, source: "T3 Code", date: entry.date, t: t, s: s) { _ in
-                        if !large, let credits { Text(credits) } else if entry.pace != nil && !old { MarkLegend(t: t, s: s) }
+                        if !large, let credits { Text(credits) }
+                        else if !large, count > 1, let next = account.nextReset(at: entry.date) {
+                            Text(t.shortWindow(next.title) + t(" 重置 ", " resets ") + t.resetTime(next.window.resetsAt))
+                        }
                     }
                 }
             } else {

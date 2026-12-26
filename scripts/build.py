@@ -23,7 +23,7 @@ icon = app/'Contents/Resources/AppIcon.icns'
 run('iconutil', '-c', 'icns', str(iconset), '-o', str(icon))
 (ext/'Contents/Resources').mkdir(exist_ok=True)
 shutil.copy2(icon, ext/'Contents/Resources'/icon.name)
-base = dict(CFBundleIconFile=icon.name, CFBundleDevelopmentRegion='en', CFBundleVersion='28', CFBundleShortVersionString='1.19.1', LSMinimumSystemVersion='14.0', CFBundleSupportedPlatforms=['MacOSX'], DTPlatformName='macosx', DTSDKName='macosx27.0')
+base = dict(CFBundleIconFile=icon.name, CFBundleDevelopmentRegion='en', CFBundleVersion='29', CFBundleShortVersionString='1.19.2', LSMinimumSystemVersion='14.0', CFBundleSupportedPlatforms=['MacOSX'], DTPlatformName='macosx', DTSDKName='macosx27.0')
 (app/'Contents/Info.plist').write_bytes(plistlib.dumps(dict(base, CFBundlePackageType='APPL', CFBundleIdentifier='tw.skyhong.t3usage', CFBundleExecutable='T3Host', CFBundleName='T3 帳號額度 Widget', CFBundleDisplayName='T3 帳號額度 Widget', LSHasLocalizedDisplayName=True, CFBundleURLTypes=[{'CFBundleURLName': 'tw.skyhong.t3usage', 'CFBundleURLSchemes': ['t3quota']}], LSUIElement=True)))
 (ext/'Contents/Info.plist').write_bytes(plistlib.dumps(dict(base, CFBundlePackageType='XPC!', CFBundleIdentifier='tw.skyhong.t3usage.widget', CFBundleExecutable='T3Widget', CFBundleName='T3 帳號額度', CFBundleDisplayName='T3 帳號額度', NSExtension={'NSExtensionPointIdentifier':'com.apple.widgetkit-extension'})))
 # Finder, Spotlight and the widget gallery show the name in the Mac's language.

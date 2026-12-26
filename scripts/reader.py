@@ -141,6 +141,8 @@ def account(source, settings, hub=()):
             continue
         if newer(remote, usage):
             usage = dict(remote, source='hub')
+            # A newer reading must not carry an older source's credit balance.
+            result.pop('resetCredits', None)
             credits = credits_from(limits)
             if credits:
                 result['resetCredits'] = credits

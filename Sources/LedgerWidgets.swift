@@ -318,12 +318,34 @@ struct PaceTile: View {
                     }
                     Spacer(minLength: 4 * s)
                 }
-                Footer(updatedAt: entry.newestCheck, source: "T3 Code", date: entry.date, t: t, act: entry.needsPerson, paused: entry.allOff, s: s) { _ in
-                    if !entry.allOld { MarkLegend(t: t, s: s, more: !large && entry.accounts.contains { more($0) > 0 }) }
+                Footer(updatedAt: entry.newestCheck, source: "T3 Code", date: entry.date, t: t, act: entry.needsPerson, paused: entry.allOff, s: s) { short in
+                    if !(large && entry.roomy), let note = resetNote(short: short) { Text(note) }
                 }
             }
         }
     }
+    /// Credits belong to individual accounts. Keep their order stable as urgency changes.
+    private func resetNote(short: Bool) -> String? {
+        let t = entry.t
+        let balances = entry.accounts.compactMap { account -> String? in
+            guard let credits = account.currentCredits(at: entry.date) else { return nil }
+            let name = shortName(account, in: entry.accounts)
+            let count = "\(name) \(credits.availableCount)"
+            guard !short, credits.availableCount > 0, let expiry = credits.nextExpiresAt,
+                  let seconds = age(expiry, at: entry.date) else { return count }
+            return count + t("（\(t.span(-seconds))後到期）", " (exp. \(t.span(-seconds)))")
+        }
+        if !balances.isEmpty {
+            return t("重置券  ", "Reset credits  ") + balances.joined(separator: " · ")
+        }
+        let upcoming = entry.accounts.compactMap { account in
+            account.nextReset(at: entry.date).map { (account, $0) }
+        }
+        guard let (account, quota) = upcoming.min(by: { ($0.1.window.resetsAt ?? "") < ($1.1.window.resetsAt ?? "") }) else { return nil }
+        let name = shortName(account, in: entry.accounts)
+        return t("下次重置  ", "Next reset  ") + name + (short ? " " : " \(t.shortWindow(quota.title)) ") + t.resetTime(quota.window.resetsAt)
+    }
+
     /// Keep every quota on the same scale, even when there is no forecast yet.
     private func windowList(_ s: CGFloat) -> some View {
         let t = entry.t, sorted = entry.sorted
@@ -343,10 +365,16 @@ struct PaceTile: View {
                     Spacer(minLength: 4)
                     if old {
                         attention(account, at: entry.date, t: t).layoutPriority(1)
-                    } else if let worst = live.worst, case .out = worst.outlook, let reset = worst.resetsIn {
-                        let name = rows.count > 1 ? t.shortWindow(worst.title) + " " : ""
-                        Text(name + t("\(t.span(reset))後重置", rows.count > 1 ? "resets in \(t.span(reset))" : "Resets in \(t.span(reset))"))
-                            .foregroundStyle(Ink.secondary).lineLimit(1).layoutPriority(1)
+                    } else if let next = account.nextReset(at: entry.date, prioritizing: live.worst) {
+                        let name = rows.count > 1 ? t.shortWindow(next.title) + " " : ""
+                        let time = t.resetTime(next.window.resetsAt)
+                        let remaining = t.until(next.window.resetsAt, from: entry.date)
+                        let label = name + t("重置 ", name.isEmpty ? "Resets " : "resets ")
+                        ViewThatFits(in: .horizontal) {
+                            Text(label + time + " · " + remaining)
+                            Text(label + time)
+                            Text(name + time)
+                        }.foregroundStyle(Ink.secondary).lineLimit(1).layoutPriority(1)
                     }
                 }.font(.system(size: 11 * s))
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, quota in

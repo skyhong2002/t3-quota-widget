@@ -79,6 +79,7 @@ AT_RESET = account('claude', 'reset@example.com', 'Claude Max Subscription', [ro
 RUNS_OUT = account('claude', 'soon@example.com', 'Claude Max Subscription', [row('five_hour', 'Session', 98, 60, 300), row('seven_day', 'Weekly', 29, 4560, WEEK)])
 NO_EXPIRY = copy.deepcopy(CODEX)
 NO_EXPIRY['resetCredits'] = {'availableCount': 0}
+EXPIRED_CREDIT = dict(CODEX, resetCredits={'availableCount': 1, 'nextExpiresAt': at(-1)})
 
 GEMINI2 = account('agy', 'second@example.com', None, [row('gemini-weekly', 'Weekly', 0, 10000, WEEK)])
 TYPICAL = [CLAUDE, WORK, TEAM, CODEX, CODEX2, GEMINI, GEMINI2]
@@ -180,7 +181,7 @@ CARDS = {
     'signed-out-unread': unread('claude', 'old-laptop@example.com', 'signedOut'), 'rate-limited': aged(WORK, 45, 'rateLimited'),
     'verify-google': unread('agy', 'second@example.com', 'verifyAccount'),
     'usage-access-unread': unread('agy', 'gemini@example.com', 'usageAccess'), 'unread': unread('claude', 'personal@example.com'),
-    'codex': CODEX, 'codex-no-credit': NO_EXPIRY, 'gemini': GEMINI, 'turned-off': OFF, 'signed-out-recent': aged(WORK, 70, 'signedOut'), 'late': aged(WORK, 40),
+    'codex': CODEX, 'codex-no-credit': NO_EXPIRY, 'expired-credit': EXPIRED_CREDIT, 'gemini': GEMINI, 'turned-off': OFF, 'signed-out-recent': aged(WORK, 70, 'signedOut'), 'late': aged(WORK, 40),
     'no-length': NO_LENGTH, 'too-early': EARLY, 'off-fresh': OFF_FRESH, 'just-signed-out': JUST_OUT, 'off-unread': unread('claude', 'work@example.com', 'turnedOff'), 'before-reset': AT_RESET, 'after-reset': AT_RESET, 'missing': None,
 }
 WIDGETS = {

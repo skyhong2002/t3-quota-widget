@@ -40,7 +40,7 @@ The background app reads data T3 Code already has. Clicking a widget requests a 
 
 | Widget | Sizes | Source | Shows |
 |---|---|---|---|
-| **Limit Pace** | medium, large | T3 Code | For each account, whether each window runs out before it resets at the current pace. Medium shows each account's most urgent window, with **+2** when two more also run out early. Large puts the most urgent account first and shows a bar for each quota window, including windows with no forecast. An account that can't be read stays listed with the reason. |
+| **Limit Pace** | medium, large | T3 Code | For each account, whether each window runs out before it resets at the current pace. Medium shows each account's most urgent window, with **+2** when two more also run out early. Large puts the most urgent account first and shows a bar for each quota window, including windows with no forecast. Each account header on the large list shows the local reset date, time and countdown for the most urgent window, or the next scheduled reset if none is at risk. The footer lists reset credits by account, including zero when reported. An account that can't be read stays listed with the reason. |
 | **Quota Left** | large | T3 Code | All accounts: plan when T3 reports one, quota left, time to reset, and Codex reset credits. A symbol marks a window that is used up or runs out early. |
 | **Claude 1–3, Codex 1–2** | medium, large | T3 Code or a usage hub | One account per widget, in larger type, with pace. Large adds the clock time of each reset. |
 | **Antigravity · Gemini** | medium, large | T3 Code | Gemini 5-hour and weekly quotas for up to two pinned Google accounts (see [Configuration](#configuration)). |
@@ -80,6 +80,8 @@ The background app reads data T3 Code already has. Clicking a widget requests a 
 </table>
 
 ### How Limit Pace projects
+
+A reset credit lets you reset a quota manually. A credit expiry is separate from the automatic reset shown beside the account. Missing or stale credit counts are omitted.
 
 The large widget lists the most urgent account first. Red means a window is used up, runs out within the hour, or runs out within six hours and then stays out for six more. Amber means it runs out later but still before its reset. A window whose reset has passed stays listed as **waiting** until a new reading arrives, and a projected run-out time that has passed reads **Likely out**.
 

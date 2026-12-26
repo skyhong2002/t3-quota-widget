@@ -113,6 +113,19 @@ class ReaderTest(unittest.TestCase):
             self.assertNotIn('staleReason', account)
             self.assertEqual(r.account('claude-work', config, limited)['staleReason'], 'rateLimited')
 
+    def test_reset_credits_distinguish_zero_from_an_unreported_balance(self):
+        email = 'sample@example.test'
+        config = {'providerInstances': {'sample': {'driver': 'codex', 'displayName': email, 'enabled': True}}}
+        limits = {'checkedAt': r.utc(1000), 'windows': [{'id': 'weekly', 'label': 'Weekly', 'usedPercent': 40}]}
+        with tempfile.TemporaryDirectory() as directory, patch.object(r, 'CACHE', pathlib.Path(directory)):
+            (r.CACHE / 'sample.json').write_text(json.dumps({
+                'driver': 'codex', 'auth': {'email': email},
+                'usageLimits': dict(limits, resetCredits={'availableCount': 2})}))
+            hub = {'driver': 'codex', 'email': email, 'usageLimits': dict(limits, checkedAt=r.utc(1000 + r.NUDGE_AFTER + 1))}
+            self.assertNotIn('resetCredits', r.account('sample', config, [hub]))
+            hub['usageLimits']['resetCredits'] = {'availableCount': 0}
+            self.assertEqual(r.account('sample', config, [hub])['resetCredits'], {'availableCount': 0})
+
     def test_sign_out_drops_cached_quota_plan_and_credits_until_a_new_reading(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(r, 'CACHE', pathlib.Path(directory)), \
                 patch.object(r, 'LAST_GOOD', pathlib.Path(directory)/'last-good.json'):
