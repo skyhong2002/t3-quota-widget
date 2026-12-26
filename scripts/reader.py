@@ -307,8 +307,9 @@ def pace(accounts, now=None):
             resets_in = epoch(rate['resetsAt']) - now if rate.get('resetsAt') else None
             if resets_in is not None and resets_in <= 0:
                 continue   # reset since it was read; the old percentage no longer says anything
-            runs_out, forecast = None, used <= 0 or used >= 100
-            if not forecast and minutes and resets_in is not None:
+            timed = bool(minutes) and resets_in is not None
+            runs_out, forecast = None, used >= 100 or (used <= 0 and timed)
+            if not forecast and timed:
                 length = minutes * 60
                 # Measured when the quota was read: an old percentage must not push the projection later every time.
                 read = min(now, epoch(usage['updatedAt']))
@@ -378,7 +379,8 @@ def keep_last_good(accounts):
             saved[account['id']] = {key: value for key, value in account.items() if key != 'staleReason'}
         elif previous:
             reason = account.get('staleReason')
-            account = dict(previous, staleReason=reason) if reason else previous
+            # cached: these numbers are from before the reason, unlike a hub's reading that comes with one
+            account = dict(previous, staleReason=reason, cached=True) if reason else previous
         result.append(account)
     LAST_GOOD.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile('w', dir=LAST_GOOD.parent, delete=False) as tmp:
@@ -585,6 +587,9 @@ def agy_account(settings, email, hub=()):
             native = None
         if newer(native, usage):
             usage = native
+    if off and not on:
+        result['staleReason'] = 'turnedOff'
+        return result
     for entry in hub:
         if entry.get('driver') != 'antigravity':
             continue
@@ -597,8 +602,6 @@ def agy_account(settings, email, hub=()):
             continue
         if newer(remote, usage):
             usage = dict(remote, source='hub')
-    if off and not on and not usage:
-        result['staleReason'] = 'turnedOff'
     if usage:
         result['usage'] = usage
     return result

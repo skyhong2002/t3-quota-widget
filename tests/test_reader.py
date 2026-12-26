@@ -207,6 +207,9 @@ class ReaderTest(unittest.TestCase):
         off = {'driver': 'antigravity', 'enabled': False, 'displayName': email}
         self.assertEqual(r.agy_account({'providerInstances': {'a': off}}, email)['staleReason'], 'turnedOff')
         self.assertNotIn('staleReason', r.agy_account({'providerInstances': {'a': off, 'b': dict(off, enabled=True)}}, email))
+        hub = [{'driver': 'antigravity', 'email': email, 'usageLimits': {'checkedAt': r.utc(10000), 'windows': [{'id': 'gemini-5h', 'usedPercent': 10}]}}]
+        account = r.agy_account({'providerInstances': {'a': off}}, email, hub)
+        self.assertEqual((account['staleReason'], 'usage' in account), ('turnedOff', False), 'a hub does not turn it back on')
         self.assertFalse(r.should_nudge([fresh, dict(account, usage={'updatedAt': r.utc(0)})], now=10000))
 
     def test_pace_keeps_a_used_up_window_without_a_length_and_says_when_it_cannot_project(self):
@@ -227,7 +230,7 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual((early['runsOutAt'], early['forecast']), (None, False), '5 minutes in is too early to call it safe')
         unused, = windows(('Session', {'usedPercent': 0, 'resetsAt': reset(299), 'windowDurationMins': 300}))
         self.assertTrue(unused['forecast'], 'nothing is being used')
-        for unknown in ({'usedPercent': 40, 'resetsAt': reset(90)}, {'usedPercent': 40, 'windowDurationMins': 300}):
+        for unknown in ({'usedPercent': 40, 'resetsAt': reset(90)}, {'usedPercent': 40, 'windowDurationMins': 300}, {'usedPercent': 0}):
             self.assertFalse(windows(('Session', unknown))[0]['forecast'])
         late, = windows(('Session', {'usedPercent': 50, 'resetsAt': reset(200), 'windowDurationMins': 300}))
         self.assertEqual(late['runsOutAt'], reset(100))
@@ -275,7 +278,7 @@ class ReaderTest(unittest.TestCase):
                 self.assertEqual(r.LAST_GOOD.stat().st_mode & 0o777, 0o600)
                 # A failed check keeps its reason on the old quota; a hub read without a plan keeps the saved one.
                 self.assertEqual(r.keep_last_good([{'id': 'a', 'label': 'x', 'staleReason': 'signedOut'}]),
-                                 [dict(newer, staleReason='signedOut')])
+                                 [dict(newer, staleReason='signedOut', cached=True)])
                 from_hub = {'id': 'a', 'label': 'x', 'staleReason': 'signedOut', 'usage': {'updatedAt': r.utc(3000), 'usageRows': []}}
                 self.assertEqual(r.keep_last_good([from_hub])[0]['plan'], 'Max')
                 self.assertNotIn('staleReason', json.loads(r.LAST_GOOD.read_text())['a'])

@@ -14,8 +14,10 @@ func statusMessage(accounts: [[String: Any]]?, pace: [[String: Any]] = [], hasWi
     for account in accounts {
         // Turned off on purpose: that outranks its last reading, however recent.
         if account["staleReason"] as? String == "turnedOff" { off.append("• \(account["label"] as? String ?? "?")"); continue }
+        // Signed out or without access since its last reading: that needs doing now, not once the reading is old.
+        let cutOff = account["cached"] as? Bool == true && ["signedOut", "usageAccess"].contains(account["staleReason"] as? String ?? "")
         let checked = ((account["usage"] as? [String: Any])?["updatedAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
-        if let checked, now.timeIntervalSince(checked) <= 900 { if let id = account["id"] as? String { current[id] = account["label"] as? String ?? "?" }; continue }
+        if let checked, !cutOff, now.timeIntervalSince(checked) <= 900 { if let id = account["id"] as? String { current[id] = account["label"] as? String ?? "?" }; continue }
         let line = "• \(account["label"] as? String ?? "?")\(t("：", ": "))"
         // Same rule as Account.needsPerson in Widget.swift: old data is theirs to fix only after an hour.
         switch account["staleReason"] as? String {

@@ -8,7 +8,8 @@ struct Reset: Codable { var resetsAt: String? }
 struct Usage: Codable { var updatedAt: String; var usageRows: [Quota]; var source: String? }
 struct Credits: Codable { var availableCount: Int; var nextExpiresAt: String? }
 /// staleReason says why the quota cannot be refreshed: signedOut, usageAccess, rateLimited or turnedOff.
-struct Account: Codable, Identifiable { var id: String; var provider: String; var label: String; var plan: String?; var resetCredits: Credits?; var usage: Usage?; var staleReason: String? }
+/// cached means the usage is the last one from before that reason; otherwise a hub supplied it in spite of the reason.
+struct Account: Codable, Identifiable { var id: String; var provider: String; var label: String; var plan: String?; var resetCredits: Credits?; var usage: Usage?; var staleReason: String?; var cached: Bool? }
 struct Spend: Codable {
     struct Amount: Codable { var usd: Double? }
     struct ProviderUsage: Codable, Identifiable {
@@ -208,8 +209,10 @@ func percent(_ value: Double) -> String { value > 0 && value < 1 ? "<1%" : "\(In
 extension Account {
     /// Turned off in T3 Code on purpose. That outranks everything its last reading says, however recent.
     var off: Bool { staleReason == "turnedOff" }
-    /// Turned off, old, or never read: its numbers can't be trusted to describe now.
-    func needsUpdate(at date: Date) -> Bool { off || isStale(usage?.updatedAt, at: date) }
+    /// Signed out or without access since its last reading, so nothing newer will come.
+    var cutOff: Bool { cached == true && (staleReason == "signedOut" || staleReason == "usageAccess") }
+    /// Turned off, cut off, old, or never read: its numbers can't be trusted to describe now.
+    func needsUpdate(at date: Date) -> Bool { off || cutOff || isStale(usage?.updatedAt, at: date) }
     /// Whether the person has to do something. The app keeps asking T3 to refresh, so old data only becomes
     /// theirs to fix after an hour. The alert in Host.swift uses the same rule.
     func needsPerson(at date: Date) -> Bool {
@@ -758,7 +761,7 @@ struct SingleTile: View {
     @Environment(\.widgetFamily) var family
     var body: some View {
         Fitted { s in layout(s) }.containerBackground(.background, for: .widget)
-            .widgetURL(entry.account.map { $0.usage == nil || $0.expired(at: entry.date) } ?? true ? openT3 : nil)
+            .widgetURL(entry.account.map { ($0.usage == nil || $0.expired(at: entry.date)) && $0.needsPerson(at: entry.date) } ?? true ? openT3 : nil)
     }
     @ViewBuilder func layout(_ s: CGFloat) -> some View {
         if let account = entry.account { card(account, s) } else { NoAccounts(t: entry.t, k: family == .systemLarge ? 1.25 : 1) }
@@ -802,7 +805,7 @@ struct SingleTile: View {
                 }
             } else {
                 Notice(title: account.staleReason == nil ? (expired ? t("資料未更新", "Not updated") : t("尚無額度資料", "No quota read yet")) : t.stale(account.staleReason),
-                       detail: advice(account, at: entry.date, t: t), action: t("點一下開啟 T3 Code", "Click to open T3 Code"), level: account.needsPerson(at: entry.date) ? .warn : .plain, k: large ? 1.25 : 1)
+                       detail: advice(account, at: entry.date, t: t), action: account.needsPerson(at: entry.date) ? t("點一下開啟 T3 Code", "Click to open T3 Code") : nil, level: account.needsPerson(at: entry.date) ? .warn : .plain, k: large ? 1.25 : 1)
             }
         }
     }

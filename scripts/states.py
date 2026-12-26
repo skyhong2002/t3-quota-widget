@@ -72,6 +72,7 @@ LONG_AGO = aged(account('codex', 'secondary@example.com', 'ChatGPT Pro 20x Subsc
 NO_LENGTH = account('claude', 'no-length@example.com', 'Claude Max Subscription', [row('five_hour', 'Session', 100, 90, None), row('seven_day', 'Weekly', 9, 4560, WEEK)])
 ONLY_USED_UP = account('claude', 'only@example.com', 'Claude Team Subscription', [row('five_hour', 'Session', 100, 90, None)])
 EARLY = account('claude', 'early@example.com', 'Claude Max Subscription', [row('five_hour', 'Session', 94, 295, 300), row('seven_day', 'Weekly', 9, 4560, WEEK)])
+JUST_OUT = dict(aged(WORK, 5, 'signedOut'), cached=True)
 OFF_FRESH = aged(TEAM, 2, 'turnedOff')
 # Read just before a reset, for a widget that is drawn just before or after it.
 AT_RESET = account('claude', 'reset@example.com', 'Claude Max Subscription', [row('five_hour', 'Session', 100, 2, 300), row('seven_day', 'Weekly', 29, 4560, WEEK)])
@@ -159,6 +160,7 @@ SNAPSHOTS = {
     'no-length': snapshot([NO_LENGTH, ONLY_USED_UP, CODEX, GEMINI], with_gemini()),
     'too-early': snapshot([EARLY, CODEX, GEMINI, CLAUDE], with_gemini()),
     'off-fresh': snapshot([OFF_FRESH, CLAUDE, CODEX, GEMINI], with_gemini()),
+    'just-signed-out': snapshot([JUST_OUT, CLAUDE, CODEX, GEMINI], dict(IDLE, updatedAt=at(-200))),
     'all-off': snapshot([aged(a, 80, 'turnedOff') for a in TYPICAL], with_gemini()),
     'all-off-unread': snapshot([unread(a['provider'], a['label'], 'turnedOff') for a in TYPICAL], with_gemini()),
     'old-reasons': snapshot([aged(CLAUDE, 200), aged(WORK, 200, 'signedOut'), aged(TEAM, 200, 'rateLimited'), aged(CODEX, 200, 'turnedOff'),
@@ -175,7 +177,7 @@ CARDS = {
     'signed-out-unread': unread('claude', 'old-laptop@example.com', 'signedOut'), 'rate-limited': aged(WORK, 45, 'rateLimited'),
     'usage-access-unread': unread('agy', 'gemini@example.com', 'usageAccess'), 'unread': unread('claude', 'personal@example.com'),
     'codex': CODEX, 'codex-no-credit': NO_EXPIRY, 'gemini': GEMINI, 'turned-off': OFF, 'signed-out-recent': aged(WORK, 70, 'signedOut'), 'late': aged(WORK, 40),
-    'no-length': NO_LENGTH, 'too-early': EARLY, 'off-fresh': OFF_FRESH, 'before-reset': AT_RESET, 'after-reset': AT_RESET, 'missing': None,
+    'no-length': NO_LENGTH, 'too-early': EARLY, 'off-fresh': OFF_FRESH, 'just-signed-out': JUST_OUT, 'off-unread': unread('claude', 'work@example.com', 'turnedOff'), 'before-reset': AT_RESET, 'after-reset': AT_RESET, 'missing': None,
 }
 WIDGETS = {
     'limit-pace': ('medium', 'large'), 'account-quotas': ('large',), 'ai-spend': ('small', 'medium'),

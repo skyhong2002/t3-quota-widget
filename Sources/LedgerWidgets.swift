@@ -165,10 +165,10 @@ struct TrendTile: View {
                          alerts: tokens ? [] : unpricedNotes(entry), updatedAt: small ? nil : entry.ledger?.updatedAt, date: entry.date, t: t)
             if entry.ledger == nil {
                 NoLedger(entry: entry, small: small)
-            } else if days.isEmpty {
-                Notice(title: t("還沒有每日資料", "No daily data yet"), detail: t("ComputAI 統計後會自動出現。", "It appears once ComputAI has counted a day."))
-            } else if peak == 0 {
-                Notice(title: t("最近 14 天沒有用量", "No usage in 14 days"), detail: t("有新用量時會自動出現。", "New usage shows up here on its own."))
+            } else if days.isEmpty || peak == 0 {
+                if days.isEmpty { Notice(title: t("還沒有每日資料", "No daily data yet"), detail: t("ComputAI 統計後會自動出現。", "It appears once ComputAI has counted a day.")) }
+                else { Notice(title: t("最近 14 天沒有用量", "No usage in 14 days"), detail: t("有新用量時會自動出現。", "New usage shows up here on its own.")) }
+                Footer(updatedAt: entry.ledger?.updatedAt, source: "ComputAI", date: entry.date, t: t, brief: small, showsAge: small) { _ in EmptyView() }
             } else {
                 bars(peak: peak, old: old)
                 let now = Text(small ? t("今日 \(value(today))", "Today \(value(today))") : t("今日至今 \(value(today))", "Today so far \(value(today))")).fontWeight(.semibold).foregroundStyle(old ? Ink.secondary : .primary)
@@ -272,7 +272,8 @@ struct PaceStatus: View {
             return short ? out : "\(out) · \(returns)"
         case .lasts where short: return t("夠用", "On track")
         case .unknown where short: return t("無法預測", "No forecast")
-        case .lasts, .unknown: return back.map { t("\($0)後重置", "Resets in \($0)") } ?? t("未提供重置時間", "No reset time")
+        case .lasts: return back.map { t("\($0)後重置", "Resets in \($0)") } ?? t("未提供重置時間", "No reset time")
+        case .unknown: return t("無法預測", "No forecast") + " · " + (back.map { t("\($0)後重置", "resets in \($0)") } ?? t("重置時間未知", "reset time unknown"))
         }
     }
 }
@@ -357,7 +358,9 @@ struct PaceTile: View {
 
     /// The window to show; none when the account's own reason and next step matter more than an old number.
     private func shown(_ account: Account) -> LiveWindow? {
-        account.staleReason != nil && account.needsPerson(at: entry.date) ? nil : entry.pace(account).worst
+        if account.staleReason != nil && account.needsPerson(at: entry.date) { return nil }
+        // An old projection says nothing now, so it must not choose the window either.
+        return account.needsUpdate(at: entry.date) ? entry.pace(account).min { $0.percentLeft < $1.percentLeft } : entry.pace(account).worst
     }
     /// The medium widget: one line per account, showing its most urgent window.
     private func line(_ account: Account, _ s: CGFloat) -> some View {
