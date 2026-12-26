@@ -172,7 +172,7 @@ def main():
     (docs / 'previews').mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        for source in ('Widget.swift', 'LedgerWidgets.swift'):
+        for source in ('Widget.swift', 'LedgerWidgets.swift', 'Logos.swift'):
             text = (ROOT / 'Sources' / source).read_text()
             text = text.replace('@main struct', 'struct')
             # Outside WidgetKit the family can't come from the environment; make it a parameter.
@@ -181,7 +181,7 @@ def main():
         (tmp / 'main.swift').write_text(MAIN)
         (tmp / 'snapshot.json').write_text(json.dumps(SNAPSHOT))
         binary = tmp / 'render'
-        subprocess.run(['swiftc', '-Onone', '-o', str(binary), str(tmp / 'Widget.swift'), str(tmp / 'LedgerWidgets.swift'), str(tmp / 'main.swift'),
+        subprocess.run(['swiftc', '-Onone', '-o', str(binary), str(tmp / 'Widget.swift'), str(tmp / 'LedgerWidgets.swift'), str(tmp / 'Logos.swift'), str(tmp / 'main.swift'),
                         '-framework', 'WidgetKit', '-framework', 'SwiftUI', '-framework', 'AppKit'], check=True)
         subprocess.run([str(binary), str(tmp / 'snapshot.json'), str(docs), at(0)], check=True)
     print(docs / 'preview.png')

@@ -165,9 +165,9 @@ enum Ink: ShapeStyle {
         let dark = environment.colorScheme == .dark
         if environment.widgetRenderingMode != .fullColor {
             switch self {
-            case .codex: return .primary.opacity(0.45)
-            case .gemini: return .primary.opacity(0.9)
-            case .other: return .primary.opacity(0.18)
+            case .codex: return .primary.opacity(0.36)
+            case .gemini: return .primary.opacity(0.66)
+            case .other: return .primary.opacity(0.16)
             case .secondary: return .primary.opacity(0.75)
             case .old: return .primary.opacity(0.5)
             default: return .primary
@@ -430,18 +430,6 @@ extension Status.Level {
         }
     }
 }
-/// A provider is told apart by shape as well as color, which faded desktop widgets don't have.
-struct ProviderMark: View {
-    let provider: String
-    let size: CGFloat
-    var style: AnyShapeStyle?
-    @Environment(\.widgetRenderingMode) private var mode
-    var body: some View {
-        Image(systemName: provider == "claude" ? "asterisk" : provider == "codex" ? "hexagon.fill" : provider == "agy" || provider == "gemini" ? "sparkle" : "circle.fill")
-            .font(.system(size: size, weight: .heavy)).foregroundStyle(style ?? AnyShapeStyle(mode == .fullColor ? Ink(provider: provider) : .primary)).frame(width: size * 1.25)
-    }
-}
-
 /// Title, where the data comes from, and a summary on the right that turns into the age of old data.
 struct WidgetHeader: View {
     let title: String
@@ -943,7 +931,7 @@ struct UsageTile: View {
             ForEach(usage) { item in
                 GridRow {
                     HStack(spacing: 5 * s) {
-                        ProviderMark(provider: item.provider, size: 8 * s)
+                        ProviderMark(provider: item.provider, size: (small ? 8 : 9.5) * s)
                         Text(name(item.provider, t)).fixedSize()
                     }
                     amount(item.today.usd)

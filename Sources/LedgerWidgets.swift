@@ -230,8 +230,9 @@ struct TrendTile: View {
     }
 
     private func key(_ name: String, _ provider: String) -> some View {
-        HStack(spacing: small ? 1.5 : 3) {
-            ProviderMark(provider: provider, size: small ? 6 : 7, style: tone(Ink(provider: provider), isStale(entry.ledger?.updatedAt, at: entry.date)))
+        HStack(spacing: small ? 2 : 3) {
+            // The color of its bars, which a logo's own colors would not show.
+            RoundedRectangle(cornerRadius: 1.5).fill(tone(Ink(provider: provider), isStale(entry.ledger?.updatedAt, at: entry.date))).frame(width: 7, height: 7)
             Text(name)
         }
     }

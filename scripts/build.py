@@ -8,7 +8,7 @@ for folder in (app/'Contents/MacOS', app/'Contents/Resources', ext/'Contents/Mac
     folder.mkdir(parents=True, exist_ok=True)
 def run(*args):
     subprocess.run(args, check=True)
-run('swiftc', '-target', 'arm64-apple-macos14.0', '-parse-as-library', '-application-extension', str(root/'Sources/Widget.swift'), str(root/'Sources/LedgerWidgets.swift'), '-o', str(ext/'Contents/MacOS/T3Widget'), '-framework', 'WidgetKit', '-framework', 'SwiftUI', '-Xlinker', '-e', '-Xlinker', '_NSExtensionMain')
+run('swiftc', '-target', 'arm64-apple-macos14.0', '-parse-as-library', '-application-extension', str(root/'Sources/Widget.swift'), str(root/'Sources/LedgerWidgets.swift'), str(root/'Sources/Logos.swift'), '-o', str(ext/'Contents/MacOS/T3Widget'), '-framework', 'WidgetKit', '-framework', 'SwiftUI', '-Xlinker', '-e', '-Xlinker', '_NSExtensionMain')
 run('swiftc', str(root/'Sources/Host.swift'), '-o', str(app/'Contents/MacOS/T3Host'), '-framework', 'WidgetKit', '-framework', 'AppKit')
 shutil.copy2(root/'scripts/reader.py', app/'Contents/Resources/reader.py')
 base = dict(CFBundleDevelopmentRegion='en', CFBundleVersion='20', CFBundleShortVersionString='1.12.0', LSMinimumSystemVersion='14.0', CFBundleSupportedPlatforms=['MacOSX'], DTPlatformName='macosx', DTSDKName='macosx27.0')

@@ -211,6 +211,7 @@ python3 scripts/build.py                  # build into build/ without installing
 ```
 Sources/Widget.swift          account widgets, shared layout helpers, snapshot model
 Sources/LedgerWidgets.swift   Limit Pace and the ComputAI widgets
+Sources/Logos.swift           the providers' official logos, and where each came from
 Sources/Host.swift            background app: runs the reader, writes the snapshot, asks WidgetKit to redraw
 scripts/reader.py             reads T3, the usage hub and ComputAI and builds the snapshot (Python 3 stdlib)
 scripts/build.py              compiles, signs ad hoc, and with --install installs and registers the app
@@ -230,3 +231,5 @@ tests/test_reader.py          reader tests
 ## License
 
 [MIT](LICENSE) © 2026 skyhong2002
+
+The Claude, OpenAI, Gemini and Antigravity logos are trademarks of Anthropic, OpenAI and Google. They only show which service an account belongs to and are not covered by the MIT license. This project is not affiliated with those companies.
