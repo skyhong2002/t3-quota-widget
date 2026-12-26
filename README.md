@@ -71,9 +71,9 @@ There is no menu bar item and no dashboard window. Clicking a widget says whethe
 
 ### How Limit Pace projects
 
-The large widget lists the most urgent account first. Red means a window is used up, runs out within the hour, or runs out within six hours and then stays out for six more. Amber means it runs out later but still before its reset. A window whose reset has passed stays listed as **waiting** until a new reading arrives.
+The large widget lists the most urgent account first. Red means a window is used up, runs out within the hour, or runs out within six hours and then stays out for six more. Amber means it runs out later but still before its reset. A window whose reset has passed stays listed as **waiting** until a new reading arrives, and a projected run-out time that has passed reads **Likely out**.
 
-Each window is treated as a straight line from its start. At the average rate so far, would it reach 0% before it resets? Projections start once 5% of a window has passed. Bursty use makes them rough, so read them as a warning, not a forecast.
+Each window is treated as a straight line from its start. At the average rate so far, would it reach 0% before it resets? Projections are measured from the last reading and start once 5% of a window has passed. Before that, or when T3 doesn't report how long a window is or when it resets, the widget says **No forecast** instead of calling it on track. A window with 0% left is always shown as used up. Bursty use makes them rough, so read them as a warning, not a forecast.
 
 ## Install
 
@@ -144,7 +144,7 @@ When nothing can refresh an account, the card says what to do instead of a gener
 | **Signed out** · 已登出 | T3 reports this account as signed out, and no hub has it. | Sign in again for that account, e.g. `CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`. |
 | **No access** · 無讀取權限 | T3 needs your permission to read this agent's limits. | T3 Code → **Settings → Providers** → the account → turn on **Usage access**. |
 | **Check refused** · 查詢被拒 | The hub's last check was refused with HTTP 429. | Nothing. The hub retries on its own. |
-| **Turned off** · 已停用 | This account is turned off in T3 Code. | Nothing, or turn it back on in T3 Code → **Settings → Providers**. |
+| **Turned off** · 已停用 | This account is turned off in T3 Code. This outranks its last reading, however recent. | Nothing, or turn it back on in T3 Code → **Settings → Providers**. |
 
 Accounts with one of these reasons don't trigger the automatic T3 refresh, because a refresh can't fix them.
 

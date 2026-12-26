@@ -27,8 +27,8 @@ def at(minutes):
 
 
 def row(id, title, used, resets_in_minutes, window_minutes):
-    return {'id': id, 'title': title, 'percentLeft': 100 - used,
-            'window': {'usedPercent': used, 'resetsAt': at(resets_in_minutes), 'windowMinutes': window_minutes}}
+    window = {'usedPercent': used, 'resetsAt': at(resets_in_minutes), 'windowMinutes': window_minutes}
+    return {'id': id, 'title': title, 'percentLeft': 100 - used, 'window': {key: value for key, value in window.items() if value is not None}}
 
 
 def account(provider, email, plan, rows, credits=None):

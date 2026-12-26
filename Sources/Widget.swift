@@ -32,10 +32,10 @@ struct Ledger: Codable {
     var sources: [Source]; var devices: [Device]; var machines: [Machine]; var days: [Day]; var unpricedModels: Int
     var tokenDays: [Day]?
 }
+/// The reader's projection, in clock times. See LiveWindow for what it means at the moment a widget is drawn.
 struct AccountPace: Codable {
-    var id: String?
-    struct Window: Codable { var title: String; var percentLeft: Double; var elapsedPercent: Double; var resetsIn: Double; var runsOutIn: Double? }
-    var provider: String; var name: String; var plan: String; var updatedAt: String; var worst: Int; var windows: [Window]
+    struct Window: Codable { var title: String; var percentLeft: Double; var windowMinutes: Double?; var resetsAt: String?; var runsOutAt: String?; var forecast: Bool? }
+    var id: String?; var updatedAt: String; var windows: [Window]
 }
 struct Snapshot: Codable { var accounts: [Account]; var pace: [AccountPace]?; var spend: Spend?; var computai: Ledger?; var language: String? }
 
@@ -49,7 +49,7 @@ struct Words {
         let units = minutes >= 1440 ? [(minutes / 1440, "天", "d"), (minutes % 1440 / 60, "小時", "h")]
                                     : [(minutes / 60, "小時", "h"), (minutes < 600 ? minutes % 60 : 0, "分", "m")]
         let shown = units.filter { $0.0 > 0 }.map { english ? "\($0.0)\($0.2)" : "\($0.0) \($0.1)" }
-        return shown.isEmpty ? self("0 分", "0m") : shown.joined(separator: " ")
+        return shown.isEmpty ? self("不到 1 分", "<1m") : shown.joined(separator: " ")
     }
     /// T3 window titles: Session, Weekly, Weekly · Fable.
     func window(_ title: String) -> String {
@@ -72,7 +72,7 @@ struct Words {
     }
     func until(_ raw: String?, from date: Date) -> String {
         guard let raw, let reset = ISO8601DateFormatter().date(from: raw) else { return self("未提供", "n/a") }
-        if reset.timeIntervalSince(date) < 60 { return self("已過重置時間 · 等待新資料", "Reset time passed · waiting for data") }
+        if reset <= date { return self("已過重置時間 · 等待新資料", "Reset time passed · waiting for data") }
         return span(reset.timeIntervalSince(date))
     }
     /// What is wrong with a quota that is old or missing, when the reader knows.
@@ -126,14 +126,16 @@ struct Words {
 }
 
 struct Entry: TimelineEntry {
-    let date: Date; let accounts: [Account]; var pace: [AccountPace] = []; var spend: Spend? = nil; var ledger: Ledger? = nil; var language = "zh"
+    var date: Date; let accounts: [Account]; var pace: [AccountPace] = []; var spend: Spend? = nil; var ledger: Ledger? = nil; var language = "zh"
     var t: Words { Words(english: language == "en") }
 }
 struct Provider: TimelineProvider {
     func placeholder(in context: Context) -> Entry { Entry(date: Date(), accounts: []) }
     func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) { completion(read()) }
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
-        completion(Timeline(entries: [read()], policy: .after(Date().addingTimeInterval(300))))
+        let entry = read()
+        let entries = entry.moments.map { moment in var later = entry; later.date = moment; return later }
+        completion(Timeline(entries: entries, policy: .after(Date().addingTimeInterval(300))))
     }
     func read() -> Entry {
         let root = Optional(URL(fileURLWithPath: "/Users/Shared/T3QuotaWidget", isDirectory: true))
@@ -204,8 +206,10 @@ func isStale(_ raw: String?, at date: Date) -> Bool { (age(raw, at: date) ?? .in
 func percent(_ value: Double) -> String { value > 0 && value < 1 ? "<1%" : "\(Int(value))%" }
 
 extension Account {
-    /// Old, or never read: its numbers can't be trusted to describe now.
-    func needsUpdate(at date: Date) -> Bool { isStale(usage?.updatedAt, at: date) }
+    /// Turned off in T3 Code on purpose. That outranks everything its last reading says, however recent.
+    var off: Bool { staleReason == "turnedOff" }
+    /// Turned off, old, or never read: its numbers can't be trusted to describe now.
+    func needsUpdate(at date: Date) -> Bool { off || isStale(usage?.updatedAt, at: date) }
     /// Whether the person has to do something. The app keeps asking T3 to refresh, so old data only becomes
     /// theirs to fix after an hour. The alert in Host.swift uses the same rule.
     func needsPerson(at date: Date) -> Bool {
@@ -219,44 +223,121 @@ extension Account {
     /// Every window has passed its reset since it was read, so none of the numbers still hold.
     func expired(at date: Date) -> Bool { needsUpdate(at: date) && usage?.usageRows.allSatisfy { isDue($0, at: date) } == true }
 }
+/// One window as it stands when the widget is drawn, which can be minutes after the snapshot was written.
+struct LiveWindow {
+    enum Outlook: Equatable {
+        case usedUp
+        /// Runs out in this many seconds, before its reset.
+        case out(Double)
+        /// Should have run out by now, but nothing newer has been read.
+        case lapsed
+        case lasts
+        /// Can't be told: too early in the window, or T3 left out its length or reset time.
+        case unknown
+    }
+    let title: String
+    let percentLeft: Double
+    /// Share of the window still to come, when its length is known.
+    let timeLeft: Double?
+    let resetsIn: Double?
+    let outlook: Outlook
+    /// nil once the window has reset: the old percentage says nothing about the new one.
+    init?(_ window: AccountPace.Window, at date: Date) {
+        let resets = age(window.resetsAt, at: date).map { -$0 }
+        if let resets, resets <= 0 { return nil }
+        title = window.title; percentLeft = window.percentLeft; resetsIn = resets
+        timeLeft = window.windowMinutes.flatMap { minutes in resets.map { min(100, 100 * $0 / (minutes * 60)) } }
+        if window.percentLeft <= 0 { outlook = .usedUp }
+        else if let out = age(window.runsOutAt, at: date).map({ -$0 }) { outlook = out > 0 ? .out(out) : .lapsed }
+        else { outlook = window.forecast == true ? .lasts : .unknown }
+    }
+    /// Sorts windows that run out before their reset, soonest first; nil for the others.
+    var order: Double? {
+        switch outlook {
+        case .usedUp: 0
+        case .lapsed: 1
+        case .out(let seconds): max(2, seconds)
+        case .lasts, .unknown: nil
+        }
+    }
+}
+extension Optional where Wrapped == AccountPace {
+    func live(at date: Date) -> [LiveWindow] { self?.windows.compactMap { LiveWindow($0, at: date) } ?? [] }
+}
+extension [LiveWindow] {
+    /// The one to show when there is room for one: the first to run out, then one that can't be told, then the lowest.
+    var worst: LiveWindow? {
+        func rank(_ window: LiveWindow) -> (Double, Int, Double) { (window.order ?? .infinity, window.outlook == .unknown ? 0 : 1, window.percentLeft) }
+        return self.min { rank($0) < rank($1) }
+    }
+}
 /// What the overviews say in their header: who is used up, who runs out first, and how many need the person.
 struct Summary {
     let options: [String], level: Status.Level
     init(_ entry: Entry) {
         let t = entry.t
+        if entry.allOff { options = [t("都已在 T3 Code 停用", "All turned off in T3 Code"), t("都已停用", "All turned off")]; level = .plain; return }
+        let theirs = entry.accounts.filter { $0.needsPerson(at: entry.date) }.count
         if entry.allOld, let seconds = age(entry.newestCheck, at: entry.date) {
-            options = [t("\(t.age(seconds))前的資料", "\(t.age(seconds)) old")]; level = .warn
+            let old = t("\(t.age(seconds))前的資料", "\(t.age(seconds)) old")
+            // Old data alone is said once; with other reasons among them, the accounts are counted as usual.
+            let mixed = entry.active.contains { ($0.staleReason != nil || $0.usage == nil) && $0.needsPerson(at: entry.date) }
+            options = (mixed ? [t("\(old) · \(theirs) 個需處理", "\(old) · \(theirs) need\(theirs == 1 ? "s" : "") action")] : []) + [old]
+            level = .warn
             return
         }
-        let live = entry.accounts.filter { !$0.needsUpdate(at: entry.date) }.compactMap { account in
-            entry.pace(account)?.windows.filter { $0.runsOutIn != nil }.min { $0.runsOutIn! < $1.runsOutIn! }.map { (name: shortName(account, in: entry.accounts), out: $0.runsOutIn!, level: Status.Level($0)) }
+        let current = entry.accounts.filter { !$0.needsUpdate(at: entry.date) }
+        let live = current.compactMap { account in
+            entry.pace(account).worst.flatMap { $0.order == nil ? nil : (name: shortName(account, in: entry.accounts), window: $0) }
+        }.sorted { $0.window.order! < $1.window.order! }
+        let used = live.filter { $0.window.outlook == .usedUp }, early = live.filter { $0.window.outlook != .usedUp }
+        let first = early.first.map { item in
+            if case .out(let seconds) = item.window.outlook { return t("\(item.name) \(t.span(seconds))後用完", "\(item.name) out in \(t.span(seconds))") }
+            return t("\(item.name) 可能已用完", "\(item.name) likely out")
         }
-        let used = live.filter { $0.out == 0 }, early = live.filter { $0.out > 0 }.sorted { $0.out < $1.out }
-        let first = early.first.map { t("\($0.name) \(t.span($0.out))後用完", "\($0.name) out in \(t.span($0.out))") }
         let gone = used.isEmpty ? nil : used.count == 1 ? t("\(used[0].name) 已用完", "\(used[0].name) used up") : t("\(used.count) 個已用完", "\(used.count) used up")
-        let theirs = entry.accounts.filter { $0.needsPerson(at: entry.date) }.count
-        let waiting = entry.accounts.filter { $0.needsUpdate(at: entry.date) && $0.staleReason != "turnedOff" }.count - theirs
+        let waiting = entry.active.filter { $0.needsUpdate(at: entry.date) }.count - theirs
         let care = theirs > 0 ? t("\(theirs) 個需處理", "\(theirs) need\(theirs == 1 ? "s" : "") action") : waiting > 0 ? t("\(waiting) 個等待更新", "\(waiting) waiting") : nil
         // When it doesn't all fit, the account that runs out next is the last thing to go.
         let all = [[gone, first, care], [first ?? gone, care], [early.first.map(\.name) ?? gone, care], [care ?? first ?? gone]].map { $0.compactMap { $0 }.joined(separator: " · ") }
-        options = entry.accounts.isEmpty ? [] : !all[0].isEmpty ? all : live.isEmpty && !entry.accounts.contains { !$0.needsUpdate(at: entry.date) && entry.pace($0) != nil } ? [] : [t("都夠用到重置", "All on track")]
-        level = entry.accounts.isEmpty ? .plain : !used.isEmpty ? .bad : early.first.map(\.level) ?? (theirs > 0 ? .warn : waiting > 0 || options.isEmpty ? .plain : .good)
+        // Only a window that was projected to last counts as on track; one that can't be told is said instead.
+        let unknown = current.filter { entry.pace($0).contains { $0.outlook == .unknown } }.count
+        let reset = current.filter { $0.usage?.usageRows.contains { isDue($0, at: entry.date) } == true }.count
+        let calm = unknown == 0 && reset == 0
+        options = entry.accounts.isEmpty ? [] : !all[0].isEmpty ? all : unknown > 0 ? [t("\(unknown) 個無法預測", "\(unknown) without a forecast")]
+            : reset > 0 ? [t("\(reset) 個等待新資料", "\(reset) waiting for data")] : [t("都夠用到重置", "All on track")]
+        level = entry.accounts.isEmpty ? .plain : !used.isEmpty ? .bad : early.first.map { Status.Level($0.window) } ?? (theirs > 0 ? .warn : waiting > 0 || !calm ? .plain : .good)
     }
 }
 extension Entry {
-    func pace(_ account: Account) -> AccountPace? { pace.first { $0.id == account.id } }
-    var allOld: Bool { !accounts.isEmpty && accounts.allSatisfy { $0.needsUpdate(at: date) } }
+    /// The account's windows as they stand now, without those that have reset.
+    func pace(_ account: Account) -> [LiveWindow] { pace.first { $0.id == account.id }.live(at: date) }
+    /// Accounts that are meant to update.
+    var active: [Account] { accounts.filter { !$0.off } }
+    var allOff: Bool { !accounts.isEmpty && active.isEmpty }
+    var allOld: Bool { !accounts.isEmpty && active.allSatisfy { $0.needsUpdate(at: date) } }
+    /// When the words of a widget change without new data: a window resets or should run out, or a reading gets old.
+    /// Every five minutes as well, for the countdowns. WidgetKit draws each of them at its time.
+    var moments: [Date] {
+        let read = accounts.compactMap { $0.usage?.updatedAt } + [spend?.updatedAt, ledger?.updatedAt].compactMap { $0 }
+        let turns = accounts.flatMap { $0.usage?.usageRows ?? [] }.compactMap(\.window.resetsAt) + pace.flatMap(\.windows).compactMap(\.runsOutAt)
+        let clock = ISO8601DateFormatter()
+        let times = turns.compactMap { clock.date(from: $0) } + read.compactMap { clock.date(from: $0) }.flatMap { [$0 + 901, $0 + 3601] }
+            + stride(from: 300.0, through: 3600, by: 300).map { date + $0 }
+        return [date] + Set(times.filter { $0 > date && $0 <= date + 3600 }).sorted().prefix(48)
+    }
     /// Most urgent first: used up or running out, then waiting for the person, then the rest in their usual order.
     var sorted: [Account] {
         func rank(_ account: Account) -> Double {
             if account.needsPerson(at: date) { return 1e9 }
             if account.needsUpdate(at: date) { return 2e9 }
-            return pace(account)?.windows.compactMap(\.runsOutIn).min() ?? 3e9
+            return pace(account).worst?.order ?? 3e9
         }
         if allOld { return accounts }
         return accounts.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
     }
-    var newestCheck: String? { accounts.compactMap { $0.usage?.updatedAt }.max() }
+    var needsPerson: Bool { accounts.contains { $0.needsPerson(at: date) } }
+    var newestCheck: String? { active.compactMap { $0.usage?.updatedAt }.max() }
     /// Few enough windows to draw each one large in a large widget, and no account whose reason has to be said.
     var roomy: Bool { accounts.count <= 3 && accounts.allSatisfy { !$0.needsUpdate(at: date) } && accounts.compactMap { $0.usage?.usageRows.count }.reduce(0, +) <= 4 }
 }
@@ -340,9 +421,13 @@ extension Status.Level {
     var number: Ink { self == .plain || self == .good ? .primary : ink }
     /// How urgent a window is: used up, about to stop the person (within the hour, or within six hours and
     /// then for six hours or more), running out some time before its reset, or fine.
-    init(_ window: AccountPace.Window?) {
-        guard let window, let out = window.runsOutIn else { self = .plain; return }
-        self = out == 0 ? .bad : out < 3600 || (out < 21600 && window.resetsIn - out >= 21600) ? .soon : .warn
+    init(_ window: LiveWindow?) {
+        switch window?.outlook {
+        case .usedUp: self = .bad
+        case .lapsed: self = .soon
+        case .out(let seconds): self = seconds < 3600 || (seconds < 21600 && (window?.resetsIn ?? 0) - seconds >= 21600) ? .soon : .warn
+        case .lasts, .unknown, nil: self = .plain
+        }
     }
 }
 /// A provider is told apart by shape as well as color, which faded desktop widgets don't have.
@@ -401,6 +486,10 @@ struct Footer<Note: View>: View {
     var brief = false
     /// Say how old the data is here, for a header with no room for it.
     var showsAge = false
+    /// False when there is nothing the person can do about old data here.
+    var act = true
+    /// Nothing is meant to update, so there is no time to say.
+    var paused = false
     var s: CGFloat = 1
     /// Called with true for a shorter version, when the full one doesn't fit.
     @ViewBuilder let note: (Bool) -> Note
@@ -414,8 +503,9 @@ struct Footer<Note: View>: View {
     }
     @ViewBuilder private func time(_ brief: Bool) -> some View {
         let seconds = age(updatedAt, at: date) ?? .infinity
-        if showsAge && seconds > 900 { Status(text: t("\(t.age(seconds))前", "\(t.age(seconds)) old"), level: .warn) }
-        else if seconds > 3600 { Status(text: t("請檢查 \(source)", "Check \(source)"), level: .warn) }
+        if paused { EmptyView() }
+        else if showsAge && seconds > 900 { Status(text: t("\(t.age(seconds))前", "\(t.age(seconds)) old"), level: .warn) }
+        else if seconds > 3600 && act { Status(text: t("請檢查 \(source)", "Check \(source)"), level: .warn) }
         else if seconds > 900 { Text(t("等待 \(source) 更新", "Waiting for \(source)")) }
         else { Text(brief ? t.clock(updatedAt) : t.updated(updatedAt)) }
     }
@@ -551,16 +641,16 @@ struct QuotaRow: View {
     var body: some View {
         let t = entry.t
         let due = isDue(quota, at: entry.date), old = due || account.needsUpdate(at: entry.date)
-        let window = old ? nil : entry.pace(account)?.windows.first { $0.title == quota.title }
+        let window = old ? nil : entry.pace(account).first { $0.title == quota.title }
         let level = Status.Level(window)
         HStack(spacing: 5 * s) {
             Text(t.shortWindow(quota.title)).lineLimit(1).frame(width: (t.english ? 41 : 34) * s, alignment: .leading)
-            QuotaBar(left: due ? 0 : quota.percentLeft, ink: Ink(provider: account.provider), timeLeft: window.map { 100 - $0.elapsedPercent }, old: old, level: level).frame(height: 5 * s)
+            QuotaBar(left: due ? 0 : quota.percentLeft, ink: Ink(provider: account.provider), timeLeft: window?.timeLeft, old: old, level: level).frame(height: 5 * s)
             Text(due ? "–" : percent(quota.percentLeft)).fontWeight(.semibold).monospacedDigit().lineLimit(1)
                 .foregroundStyle(old ? Ink.secondary : level.number).frame(width: 33 * s, alignment: .trailing)
             Group {
                 if let window, level != .plain { PaceStatus(window: window, t: t, short: true) }
-                else { Status(text: due ? t("等待新資料", "Waiting") : quota.window.resetsAt == nil ? "–" : t("\(t.until(quota.window.resetsAt, from: entry.date))後重置", "Resets \(t.until(quota.window.resetsAt, from: entry.date))")) }
+                else { Status(text: due ? account.off ? t("已過重置", "Reset") : t("等待新資料", "Waiting") : quota.window.resetsAt == nil ? "–" : t("\(t.until(quota.window.resetsAt, from: entry.date))後重置", "Resets \(t.until(quota.window.resetsAt, from: entry.date))")) }
             }.frame(width: (t.english ? 95 : 114) * s, alignment: .trailing)
         }.foregroundStyle(old ? Ink.secondary : .primary).accessibilityElement(children: .combine)
     }
@@ -613,7 +703,7 @@ struct Tile: View {
                 AccountList(entry: entry, s: s)
                 Spacer(minLength: 8 * s)
                 if !entry.allOld { MarkLegend(t: t, s: s).padding(.bottom, 3 * s) }
-                Footer(updatedAt: entry.newestCheck, source: "T3 Code", date: entry.date, t: t, s: s) { short in
+                Footer(updatedAt: entry.newestCheck, source: "T3 Code", date: entry.date, t: t, act: entry.needsPerson, paused: entry.allOff, s: s) { short in
                     if let spend = entry.spend {
                         let old = isStale(spend.updatedAt, at: entry.date)
                         Text(short ? "API" : t("API 價格", "API prices"))
@@ -638,7 +728,8 @@ struct NoAccounts: View {
                          "Open T3 Code and sign in. Accounts appear on their own within about 30 seconds."), action: t("點一下開啟 T3 Code", "Click to open T3 Code"), k: k)
     }
 }
-func isDue(_ row: Quota, at date: Date) -> Bool { (age(row.window.resetsAt, at: date) ?? -.infinity) > -60 }
+/// Its reset time has come, so the percentage belongs to a window that is over. LiveWindow draws the same line.
+func isDue(_ row: Quota, at date: Date) -> Bool { (age(row.window.resetsAt, at: date) ?? -.infinity) >= 0 }
 /// Codex reset credits, or nil when there are none to use.
 func creditText(_ account: Account, at date: Date, t: Words) -> String? {
     guard let credits = account.resetCredits, credits.availableCount > 0 else { return nil }
@@ -661,12 +752,17 @@ struct FixedProvider: TimelineProvider {
     func placeholder(in context: Context) -> SingleEntry { read() }
     func getSnapshot(in context: Context, completion: @escaping (SingleEntry) -> Void) { completion(read()) }
     func getTimeline(in context: Context, completion: @escaping (Timeline<SingleEntry>) -> Void) {
-        completion(Timeline(entries: [read()], policy: .after(Date().addingTimeInterval(300))))
+        let snapshot = Provider().read()
+        let entries = snapshot.moments.map { entry(snapshot, at: $0) }
+        completion(Timeline(entries: entries, policy: .after(Date().addingTimeInterval(300))))
     }
     func read() -> SingleEntry {
         let snapshot = Provider().read()
+        return entry(snapshot, at: snapshot.date)
+    }
+    private func entry(_ snapshot: Entry, at date: Date) -> SingleEntry {
         let account = snapshot.accounts.indices.contains(index) ? snapshot.accounts[index] : nil
-        return SingleEntry(date: snapshot.date, account: account, pace: snapshot.pace.first { $0.id == account?.id }, language: snapshot.language)
+        return SingleEntry(date: date, account: account, pace: snapshot.pace.first { $0.id == account?.id }, language: snapshot.language)
     }
 }
 struct SingleTile: View {
@@ -701,7 +797,7 @@ struct SingleTile: View {
                 let count = usage.usageRows.count
                 ForEach(Array(usage.usageRows.enumerated()), id: \.offset) { _, quota in
                     Spacer(minLength: (large ? 12 : 5) * s)
-                    WindowCard(quota: quota, account: account, pace: entry.pace, date: entry.date, t: t, roomy: large || count == 1, k: !large ? 1 : count == 1 ? 2 : count == 2 ? 1.4 : 1, s: s)
+                    WindowCard(quota: quota, account: account, pace: entry.pace.live(at: entry.date), date: entry.date, t: t, roomy: large || count == 1, k: !large ? 1 : count == 1 ? 2 : count == 2 ? 1.4 : 1, s: s)
                 }
                 if large, let credits {
                     Spacer(minLength: 0)
@@ -709,7 +805,7 @@ struct SingleTile: View {
                 }
                 Spacer(minLength: 6 * s)
                 if large && old { Text(advice(account, at: entry.date, t: t)).font(.system(size: 12 * s)).foregroundStyle(Ink.secondary).fixedSize(horizontal: false, vertical: true) }
-                else if old && !account.needsPerson(at: entry.date) { Text(account.staleReason == "turnedOff" ? t.fix(account.staleReason) : t("會自動重試", "Retries on its own")).font(.system(size: 10 * s)).foregroundStyle(Ink.secondary) }
+                else if old && !account.needsPerson(at: entry.date) { Text(account.off ? t.fix(account.staleReason) : t("會自動重試", "Retries on its own")).font(.system(size: 10 * s)).foregroundStyle(Ink.secondary) }
                 else if old && account.staleReason != nil { Status(text: t.step(account.staleReason), level: .warn).font(.system(size: 10 * s)) }
                 else {
                     Footer(updatedAt: usage.updatedAt, source: "T3 Code", date: entry.date, t: t, s: s) { _ in
@@ -745,7 +841,7 @@ struct SingleTile: View {
 struct WindowCard: View {
     let quota: Quota
     let account: Account
-    let pace: AccountPace?
+    let pace: [LiveWindow]
     let date: Date
     let t: Words
     let roomy: Bool
@@ -753,9 +849,9 @@ struct WindowCard: View {
     let s: CGFloat
     var body: some View {
         let due = isDue(quota, at: date), old = due || account.needsUpdate(at: date)
-        let window = old ? nil : pace?.windows.first { $0.title == quota.title }
+        let window = old ? nil : pace.first { $0.title == quota.title }
         let level = Status.Level(window)
-        let resets = t.until(quota.window.resetsAt, from: date)
+        let resets = due && account.off ? t("已過重置時間", "Reset time passed") : t.until(quota.window.resetsAt, from: date)
         let status = Group {
             if let window { PaceStatus(window: window, t: t, compact: !roomy) }
             else { Status(text: due ? resets : quota.window.resetsAt == nil ? t("未提供重置時間", "No reset time") : t("\(resets)後重置", "Resets in \(resets)")) }
@@ -772,7 +868,7 @@ struct WindowCard: View {
                     if t.english { word }
                 }
             }.lineLimit(1)
-            QuotaBar(left: due ? 0 : quota.percentLeft, ink: Ink(provider: account.provider), timeLeft: window.map { 100 - $0.elapsedPercent }, old: old, level: level)
+            QuotaBar(left: due ? 0 : quota.percentLeft, ink: Ink(provider: account.provider), timeLeft: window?.timeLeft, old: old, level: level)
                 .frame(height: (roomy ? 10 * k.squareRoot() : 7) * s)
             if roomy {
                 HStack(spacing: 8) {

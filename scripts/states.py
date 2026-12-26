@@ -10,7 +10,9 @@ data, clock and canvas, so the images can be compared one to one. Nothing here r
 import copy
 import datetime as dt
 import hashlib
+import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -20,7 +22,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from previews import NOW, ROOT, WEEK, LEDGER, account, at, reader, row   # noqa: E402
 
-PARTS = 3   # renderers at once
+PARTS = int(os.environ.get('PARTS', 3))   # renderers at once
 SIZES = {'small': (170, 170), 'medium': (364, 170), 'large': (364, 382)}
 NARROW = {'small': (155, 155), 'medium': (329, 155), 'large': (329, 345)}
 
@@ -66,6 +68,14 @@ TWINS = [account('claude', 'alex@' + domain, 'Claude Max Subscription', [row('fi
 # Read a few minutes ago, but its only window has reset since; and read long ago, likewise.
 RESET = account('codex', 'primary@example.com', 'ChatGPT Pro 20x Subscription', [row('primary', 'Weekly', 61, -5, WEEK)])
 LONG_AGO = aged(account('codex', 'secondary@example.com', 'ChatGPT Pro 20x Subscription', [row('primary', 'Weekly', 61, 60, WEEK)]), 200)
+# T3 can leave out how long a window is, and a window can be too new to project.
+NO_LENGTH = account('claude', 'no-length@example.com', 'Claude Max Subscription', [row('five_hour', 'Session', 100, 90, None), row('seven_day', 'Weekly', 9, 4560, WEEK)])
+ONLY_USED_UP = account('claude', 'only@example.com', 'Claude Team Subscription', [row('five_hour', 'Session', 100, 90, None)])
+EARLY = account('claude', 'early@example.com', 'Claude Max Subscription', [row('five_hour', 'Session', 94, 295, 300), row('seven_day', 'Weekly', 9, 4560, WEEK)])
+OFF_FRESH = aged(TEAM, 2, 'turnedOff')
+# Read just before a reset, for a widget that is drawn just before or after it.
+AT_RESET = account('claude', 'reset@example.com', 'Claude Max Subscription', [row('five_hour', 'Session', 100, 2, 300), row('seven_day', 'Weekly', 29, 4560, WEEK)])
+RUNS_OUT = account('claude', 'soon@example.com', 'Claude Max Subscription', [row('five_hour', 'Session', 98, 60, 300), row('seven_day', 'Weekly', 29, 4560, WEEK)])
 NO_EXPIRY = copy.deepcopy(CODEX)
 NO_EXPIRY['resetCredits'] = {'availableCount': 0}
 
@@ -116,7 +126,7 @@ def busy():
 
 
 def snapshot(accounts, details=None, spend=None):
-    value = {'accounts': accounts, 'pace': reader.pace(accounts, now=NOW.timestamp())}
+    value = {'accounts': accounts}
     if details:
         value['computai'] = details
         value['spend'] = spend or reader.spend_from(details)
@@ -146,14 +156,26 @@ SNAPSHOTS = {
     'cli': snapshot(TYPICAL, spend=CLI),
     'edge': snapshot([*TWINS, OFF, RESET, LONG_AGO], with_gemini()),
     'few': snapshot([CODEX, aged(account('claude', 'work@example.com', 'Claude Max Subscription', [row('seven_day', 'Weekly', 65, 6900, WEEK)]), 40, 'signedOut')], with_gemini()),
+    'no-length': snapshot([NO_LENGTH, ONLY_USED_UP, CODEX, GEMINI], with_gemini()),
+    'too-early': snapshot([EARLY, CODEX, GEMINI, CLAUDE], with_gemini()),
+    'off-fresh': snapshot([OFF_FRESH, CLAUDE, CODEX, GEMINI], with_gemini()),
+    'all-off': snapshot([aged(a, 80, 'turnedOff') for a in TYPICAL], with_gemini()),
+    'all-off-unread': snapshot([unread(a['provider'], a['label'], 'turnedOff') for a in TYPICAL], with_gemini()),
+    'old-reasons': snapshot([aged(CLAUDE, 200), aged(WORK, 200, 'signedOut'), aged(TEAM, 200, 'rateLimited'), aged(CODEX, 200, 'turnedOff'),
+                             unread('codex', 'secondary@example.com'), aged(GEMINI, 200, 'usageAccess')], with_gemini()),
+    'before-reset': snapshot([AT_RESET, RUNS_OUT, CODEX, GEMINI], with_gemini()),
+    'after-reset': snapshot([AT_RESET, RUNS_OUT, CODEX, GEMINI], with_gemini()),
     'none': {'accounts': []},
 }
+# Minutes between writing the snapshot and drawing the widget; none unless listed.
+DRAWN_LATER = {'before-reset': 1.5, 'after-reset': 4}
 CARDS = {
     'ok': CLAUDE, 'low': WORK, 'used-up': TEAM, 'long': LONG, 'new-window': FRESH, 'due': DUE,
     'hub': aged(TEAM, 3, source='hub'), 'stale': aged(WORK, 190), 'signed-out': aged(CLAUDE, 13 * 1440, 'signedOut'),
     'signed-out-unread': unread('claude', 'old-laptop@example.com', 'signedOut'), 'rate-limited': aged(WORK, 45, 'rateLimited'),
     'usage-access-unread': unread('agy', 'gemini@example.com', 'usageAccess'), 'unread': unread('claude', 'personal@example.com'),
-    'codex': CODEX, 'codex-no-credit': NO_EXPIRY, 'gemini': GEMINI, 'turned-off': OFF, 'signed-out-recent': aged(WORK, 70, 'signedOut'), 'late': aged(WORK, 40), 'missing': None,
+    'codex': CODEX, 'codex-no-credit': NO_EXPIRY, 'gemini': GEMINI, 'turned-off': OFF, 'signed-out-recent': aged(WORK, 70, 'signedOut'), 'late': aged(WORK, 40),
+    'no-length': NO_LENGTH, 'too-early': EARLY, 'off-fresh': OFF_FRESH, 'before-reset': AT_RESET, 'after-reset': AT_RESET, 'missing': None,
 }
 WIDGETS = {
     'limit-pace': ('medium', 'large'), 'account-quotas': ('large',), 'ai-spend': ('small', 'medium'),
@@ -165,7 +187,7 @@ def jobs():
     def job(widget, family, state, lang='en', scheme='dark', mode='full', sizes=SIZES, tag=''):
         width, height = sizes[family]
         return {'name': f'{widget}-{family}--{state}--{lang}-{scheme}{tag}', 'widget': widget, 'family': family, 'state': state,
-                'lang': lang, 'scheme': scheme, 'mode': mode, 'width': width, 'height': height}
+                'date': at(DRAWN_LATER.get(state, 0)), 'lang': lang, 'scheme': scheme, 'mode': mode, 'width': width, 'height': height}
 
     result = []
     pairs = [(widget, family, 'typical', list(SNAPSHOTS)) for widget, families in WIDGETS.items() for family in families]
@@ -174,7 +196,8 @@ def jobs():
         result += [job(widget, family, state) for state in states]
         result += [job(widget, family, state, 'zh', 'light') for state in states]
         result.append(job(widget, family, main, 'en', 'dark', 'vibrant', tag='-vibrant'))
-        result += [job(widget, family, state, 'en', 'dark', sizes=NARROW, tag='-narrow') for state in {main, 'mixed' if widget != 'account' else 'long'}]
+        result += [job(widget, family, state, 'en', 'dark', sizes=NARROW, tag='-narrow') 
+                   for state in states if state in (main, 'mixed', 'long') or widget in ('limit-pace', 'account-quotas', 'account') and state in ('no-length', 'old-reasons', 'before-reset')]
     return result
 
 
@@ -183,13 +206,13 @@ import SwiftUI
 import AppKit
 import WidgetKit
 
-struct Job: Codable { var name, widget, family, state, lang, scheme, mode: String; var width, height: CGFloat }
+struct Job: Codable { var name, widget, family, state, date, lang, scheme, mode: String; var width, height: CGFloat }
 struct Input: Codable { var snapshots: [String: Snapshot]; var cards: [String: Account?]; var pace: [String: [AccountPace]]; var jobs: [Job] }
 let input = try! JSONDecoder().decode(Input.self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))
 let out = URL(fileURLWithPath: CommandLine.arguments[2])
-let now = ISO8601DateFormatter().date(from: CommandLine.arguments[3])!
 
 @MainActor func view(_ job: Job) -> AnyView {
+    let now = ISO8601DateFormatter().date(from: job.date)!
     let family: WidgetFamily = job.family == "large" ? .systemLarge : job.family == "small" ? .systemSmall : .systemMedium
     if job.widget == "account" { return AnyView(SingleTile(entry: card(job, now), family: family)) }
     let snap = input.snapshots[job.state]!
@@ -224,6 +247,16 @@ let now = ISO8601DateFormatter().date(from: CommandLine.arguments[3])!
 }
 MainActor.assumeIsolated { for job in input.jobs { save(job) } }
 '''
+
+
+def reader_at(ref):
+    """The reader that belongs to those sources: a widget and the snapshot it reads change together."""
+    if not ref:
+        return reader
+    code = subprocess.run(['git', '-C', str(ROOT), 'show', f'{ref}:scripts/reader.py'], capture_output=True, text=True, check=True).stdout
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader('reader_at_ref', loader=None))
+    exec(compile(code, f'{ref}:scripts/reader.py', 'exec'), module.__dict__)
+    return module
 
 
 def source_files(ref):
@@ -264,19 +297,20 @@ def compile_renderer(main, ref=None):
 def main():
     args = sys.argv[1:]
     ref = args.pop(args.index('--ref') + 1) if '--ref' in args else None
-    only = args.pop(args.index('--only') + 1) if '--only' in args else ''
+    only = args.pop(args.index('--only') + 1).split(',') if '--only' in args else ['']
     out = Path(next(arg for arg in args if not arg.startswith('--')))
     out.mkdir(parents=True, exist_ok=True)
-    chosen = [job for job in jobs() if only in job['name']]
-    data = {'snapshots': SNAPSHOTS, 'cards': CARDS,
-            'pace': {name: reader.pace([card], now=NOW.timestamp()) for name, card in CARDS.items() if card}}
+    chosen = [job for job in jobs() if any(part in job['name'] for part in only)]
+    pace = reader_at(ref).pace
+    data = {'snapshots': {name: dict(value, pace=pace(value['accounts'], now=NOW.timestamp())) for name, value in SNAPSHOTS.items()}, 'cards': CARDS,
+            'pace': {name: pace([card], now=NOW.timestamp()) for name, card in CARDS.items() if card}}
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         binary = compile_renderer(MAIN, ref)
         running = []
         for part in range(PARTS):
             (tmp / f'{part}.json').write_text(json.dumps(dict(data, jobs=chosen[part::PARTS])))
-            running.append(subprocess.Popen([str(binary), str(tmp / f'{part}.json'), str(out), at(0)]))
+            running.append(subprocess.Popen([str(binary), str(tmp / f'{part}.json'), str(out)]))
         if any([process.wait() for process in running]):
             sys.exit('a renderer failed')
     print(f'{len(chosen)} images in {out}')

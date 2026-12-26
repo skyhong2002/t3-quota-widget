@@ -12,6 +12,8 @@ func statusMessage(accounts: [[String: Any]]?, pace: [[String: Any]] = [], hasWi
     }
     var action: [String] = [], waiting: [String] = [], current = [String: String](), off: [String] = []
     for account in accounts {
+        // Turned off on purpose: that outranks its last reading, however recent.
+        if account["staleReason"] as? String == "turnedOff" { off.append("• \(account["label"] as? String ?? "?")"); continue }
         let checked = ((account["usage"] as? [String: Any])?["updatedAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
         if let checked, now.timeIntervalSince(checked) <= 900 { if let id = account["id"] as? String { current[id] = account["label"] as? String ?? "?" }; continue }
         let line = "• \(account["label"] as? String ?? "?")\(t("：", ": "))"
@@ -19,7 +21,6 @@ func statusMessage(accounts: [[String: Any]]?, pace: [[String: Any]] = [], hasWi
         switch account["staleReason"] as? String {
         case "signedOut": action.append(line + t("請重新登入", "sign in again"))
         case "usageAccess": action.append(line + t("在 Settings → Providers 開啟 Usage access", "turn on Usage access in Settings → Providers"))
-        case "turnedOff": off.append("• \(account["label"] as? String ?? "?")")
         case "rateLimited": waiting.append(line + t("上次查詢被拒，會自動重試", "last check refused, retries on its own"))
         default:
             if let checked, now.timeIntervalSince(checked) <= 3600 { waiting.append(line + t("等待 T3 Code 更新", "waiting for T3 Code to refresh")) }
@@ -28,22 +29,48 @@ func statusMessage(accounts: [[String: Any]]?, pace: [[String: Any]] = [], hasWi
     }
     if !action.isEmpty, !waiting.isEmpty { waiting.insert(t("不需處理：", "Nothing to do for:"), at: 0) }
     // Up-to-date data can still be bad news, so say which accounts are used up or about to be.
-    func span(_ seconds: Double) -> String {
+    func span(_ seconds: Double) -> String {   // like Words.span in Widget.swift
         let minutes = Int(seconds / 60)
-        return minutes >= 1440 ? t("\(minutes / 1440) 天", "\(minutes / 1440)d") : minutes >= 60 ? t("\(minutes / 60) 小時", "\(minutes / 60)h") : t("\(minutes) 分", "\(minutes)m")
+        let units = minutes >= 1440 ? [(minutes / 1440, " 天", "d"), (minutes % 1440 / 60, " 小時", "h")]
+                                    : [(minutes / 60, " 小時", "h"), (minutes < 600 ? minutes % 60 : 0, " 分", "m")]
+        let shown = units.filter { $0.0 > 0 }.map { "\($0.0)" + t($0.1, $0.2) }
+        return shown.isEmpty ? t("不到 1 分", "<1m") : shown.joined(separator: " ")
     }
+    // Clock times, read the same way as LiveWindow in Widget.swift: a window that has reset says nothing any more.
+    func secondsUntil(_ value: Any?) -> Double? { (value as? String).flatMap { ISO8601DateFormatter().date(from: $0) }?.timeIntervalSince(now) }
+    var early = Set<String>(), unknown = Set<String>()
     let limits = pace.compactMap { account -> (out: Double, line: String)? in
-        guard let id = account["id"] as? String, let label = current[id], let windows = account["windows"] as? [[String: Any]],
-              let first = windows.filter({ $0["runsOutIn"] is NSNumber }).min(by: { ($0["runsOutIn"] as! NSNumber).doubleValue < ($1["runsOutIn"] as! NSNumber).doubleValue }) else { return nil }
-        let out = (first["runsOutIn"] as! NSNumber).doubleValue, back = span((first["resetsIn"] as? NSNumber)?.doubleValue ?? 0)
-        return (out, "• \(label)\(t("：", ": "))" + (out == 0 ? t("已用完，\(back)後恢復", "used up, back in \(back)") : t("\(span(out))後用完", "out in \(span(out))")))
+        guard let id = account["id"] as? String, let label = current[id], let windows = account["windows"] as? [[String: Any]] else { return nil }
+        let first = windows.compactMap { window -> (out: Double, text: String)? in
+            let resets = secondsUntil(window["resetsAt"])
+            if let resets, resets <= 0 { return nil }
+            let back = resets.map { t("，\(span($0))後恢復", ", back in \(span($0))") } ?? ""
+            if let left = window["percentLeft"] as? NSNumber, left.doubleValue <= 0 { return (0, t("已用完", "used up") + back) }
+            guard let out = secondsUntil(window["runsOutAt"]) else {
+                if window["forecast"] as? Bool != true { unknown.insert(id) }
+                return nil
+            }
+            return out > 0 ? (max(2, out), t("\(span(out))後用完", "out in \(span(out))")) : (1, t("可能已用完", "likely out") + back)
+        }.min { $0.out < $1.out }
+        if first != nil { early.insert(id) }
+        return first.map { ($0.out, "• \(label)\(t("：", ": "))\($0.text)") }
     }.sorted { $0.out < $1.out }.map(\.line)
+    // Read recently, but not known to be fine: a window has reset since, or can't be projected.
+    let unsure = accounts.compactMap { account -> String? in
+        guard let id = account["id"] as? String, let label = current[id], !early.contains(id) else { return nil }
+        let rows = (account["usage"] as? [String: Any])?["usageRows"] as? [[String: Any]] ?? []
+        let reset = rows.contains { row in secondsUntil((row["window"] as? [String: Any])?["resetsAt"]).map { $0 <= 0 } ?? false }
+        guard reset || unknown.contains(id) else { return nil }
+        return "• \(label)\(t("：", ": "))" + (reset ? t("額度剛重置，等待新資料", "a limit has reset, waiting for new data") : t("還無法預測會不會用完", "no forecast yet"))
+    }
     let notes = (off.isEmpty ? [] : [([t("在 T3 Code 已停用，不再更新：", "Turned off in T3 Code, no longer updating:")] + off).joined(separator: "\n")]) + add
-    let lists = [action, waiting, limits.isEmpty ? [] : [t("額度會提早用完：", "Running out early:")] + limits].filter { !$0.isEmpty }.map { $0.joined(separator: "\n") }
+    let doubt = unsure.isEmpty ? [] : [t("還無法判斷：", "Can't tell yet:")] + unsure
+    let lists = [action, waiting, limits.isEmpty ? [] : [t("額度會提早用完：", "Running out early:")] + limits, doubt].filter { !$0.isEmpty }.map { $0.joined(separator: "\n") }
     if !action.isEmpty { return (t("\(action.count) 個帳號需要處理", action.count == 1 ? "1 account needs action" : "\(action.count) accounts need action"), (lists + notes).joined(separator: "\n\n"), true) }
     if !waiting.isEmpty { return (t("\(waiting.count) 個帳號還在等待更新", waiting.count == 1 ? "1 account is waiting for an update" : "\(waiting.count) accounts are waiting for an update"), (lists + notes).joined(separator: "\n\n"), false) }
-    if !limits.isEmpty { return (t("\(limits.count) 個帳號會提早用完", limits.count == 1 ? "1 account runs out early" : "\(limits.count) accounts run out early"), ([limits.joined(separator: "\n"), t("其他資料都是最新的。", "Everything else is up to date.")] + notes).joined(separator: "\n\n"), false) }
-    return (off.isEmpty ? t("所有帳號都是最新資料", "Every account is up to date") : off.count == accounts.count ? t("所有帳號都已停用", "Every account is turned off") : t("使用中的帳號都是最新資料", "Every active account is up to date"), ([t("每 30 秒自動同步。", "Syncs on its own every 30 seconds.")] + notes).joined(separator: "\n\n"), false)
+    if !limits.isEmpty { return (t("\(limits.count) 個帳號會提早用完", limits.count == 1 ? "1 account runs out early" : "\(limits.count) accounts run out early"), ([limits.joined(separator: "\n")] + (unsure.isEmpty ? [] : [doubt.joined(separator: "\n")]) + [t("其他資料都是最新的。", "Everything else is up to date.")] + notes).joined(separator: "\n\n"), false) }
+    if !unsure.isEmpty { return (t("\(unsure.count) 個帳號還無法判斷", unsure.count == 1 ? "1 account can't be forecast yet" : "\(unsure.count) accounts can't be forecast yet"), ([unsure.joined(separator: "\n"), t("其他資料都是最新的。", "Everything else is up to date.")] + notes).joined(separator: "\n\n"), false) }
+    return (off.isEmpty ? t("所有帳號都是最新資料", "Every account is up to date") : off.count == accounts.count ? t("所有帳號都已停用", "Every account is turned off") : t("使用中的帳號都是最新資料", "Every active account is up to date"), ((off.count == accounts.count ? [] : [t("每 30 秒自動同步。", "Syncs on its own every 30 seconds.")]) + notes).joined(separator: "\n\n"), false)
 }
 /// What a click on a widget that is missing ComputAI's data says: install it, or start its dashboard.
 func setupMessage(installed: Bool, english: Bool) -> (title: String, text: String, action: String) {

@@ -242,7 +242,7 @@ struct TrendTile: View {
 }
 
 struct PaceStatus: View {
-    let window: AccountPace.Window
+    let window: LiveWindow
     let t: Words
     var short = false
     var compact = false
@@ -250,15 +250,28 @@ struct PaceStatus: View {
     var terse = false
     var body: some View {
         // Next to the run-out time, a return more than a day away needs only its days.
-        let back = window.runsOutIn != nil && (compact || terse) && window.resetsIn >= 86400 ? t.age(window.resetsIn) : t.span(window.resetsIn)
-        let level = Status.Level(window)
-        if window.runsOutIn == 0 {
-            Status(text: short ? t("\(back)後恢復", "Back in \(back)") : t("已用完 · \(back)後恢復", "Used up · back in \(back)"), level: level)
-        } else if let out = window.runsOutIn {
-            let time = t.span(out)
-            Status(text: short ? t("\(time)後用完", "Out in \(t.span(out))") : t("\(time)後用完 · \(back)後恢復", "Out in \(t.span(out)) · back in \(back)"), level: level)
-        } else {
-            Status(text: short ? t("夠用", "On track") : t("\(back)後重置", "Resets in \(back)"))
+        let back = window.resetsIn.map { window.order != nil && (compact || terse) && $0 >= 86400 ? t.age($0) : t.span($0) }
+        let full = words(back)
+        // In a narrow English column, "in" goes before the time does.
+        ViewThatFits(in: .horizontal) {
+            Status(text: full, level: Status.Level(window))
+            Status(text: short ? full.replacingOccurrences(of: " in ", with: " ") : full, level: Status.Level(window))
+        }
+    }
+    private func words(_ back: String?) -> String {
+        let returns = back.map { t("\($0)後恢復", "back in \($0)") } ?? t("重置時間未知", "reset time unknown")
+        switch window.outlook {
+        case .usedUp:
+            guard short else { return t("已用完 · \(returns)", "Used up · \(returns)") }
+            return back.map { t("\($0)後恢復", "Back in \($0)") } ?? t("已用完", "Used up")
+        case .lapsed:
+            return short ? t("可能已用完", "Likely out") : t("可能已用完 · \(returns)", "Likely out · \(returns)")
+        case .out(let seconds):
+            let out = t("\(t.span(seconds))後用完", "Out in \(t.span(seconds))")
+            return short ? out : "\(out) · \(returns)"
+        case .lasts where short: return t("夠用", "On track")
+        case .unknown where short: return t("無法預測", "No forecast")
+        case .lasts, .unknown: return back.map { t("\($0)後重置", "Resets in \($0)") } ?? t("未提供重置時間", "No reset time")
         }
     }
 }
@@ -287,7 +300,7 @@ struct PaceTile: View {
                     }
                     Spacer(minLength: 4 * s)
                 }
-                Footer(updatedAt: entry.newestCheck, source: "T3 Code", date: entry.date, t: t, s: s) { _ in
+                Footer(updatedAt: entry.newestCheck, source: "T3 Code", date: entry.date, t: t, act: entry.needsPerson, paused: entry.allOff, s: s) { _ in
                     if !entry.allOld { MarkLegend(t: t, s: s, more: !large && entry.accounts.contains { more($0) > 0 }) }
                 }
             }
@@ -299,7 +312,7 @@ struct PaceTile: View {
         return ForEach(sorted) { account in
             if account.id != sorted.first?.id { Spacer(minLength: 5 * s); Divider(); Spacer(minLength: 5 * s) }
             let old = account.needsUpdate(at: entry.date)
-            let late = old ? [] : (entry.pace(account)?.windows ?? []).filter { $0.runsOutIn != nil }
+            let live = old ? [] : entry.pace(account), late = live.filter { $0.order != nil }
             let rest = (account.usage?.usageRows ?? []).filter { quota in !late.contains { $0.title == quota.title } }
             VStack(alignment: .leading, spacing: 3 * s) {
                 HStack(alignment: .firstTextBaseline, spacing: 6 * s) {
@@ -308,15 +321,16 @@ struct PaceTile: View {
                     Spacer(minLength: 4)
                     if old && !entry.allOld { attention(account, at: entry.date, t: t).layoutPriority(1) }
                     else if late.isEmpty && !old {
-                        // Every window has reset since it was read: nothing to project from yet.
-                        (entry.pace(account) == nil ? Status(text: t("等待新資料", "Waiting")) : Status(text: t("夠用", "On track"), level: .good)).layoutPriority(1)
+// On track only when every window was projected to last.
+                        let unknown = live.contains { $0.outlook == .unknown }, reset = rest.contains { isDue($0, at: entry.date) }
+                        Status(text: unknown ? t("無法預測", "No forecast") : reset ? t("等待新資料", "Waiting") : t("夠用", "On track"), level: unknown || reset ? .plain : .good).layoutPriority(1)
                     }
                 }.font(.system(size: 11 * s))
                 ForEach(Array(late.enumerated()), id: \.offset) { _, window in
                     let level = Status.Level(window)
                     HStack(spacing: 6 * s) {
                         Text(t.shortWindow(window.title)).lineLimit(1).frame(width: (t.english ? 41 : 34) * s, alignment: .leading)
-                        QuotaBar(left: window.percentLeft, ink: Ink(provider: account.provider), timeLeft: 100 - window.elapsedPercent, level: level).frame(height: 6 * s)
+                        QuotaBar(left: window.percentLeft, ink: Ink(provider: account.provider), timeLeft: window.timeLeft, level: level).frame(height: 6 * s)
                         Text(percent(window.percentLeft)).fontWeight(.semibold).monospacedDigit().foregroundStyle(level.number).lineLimit(1).frame(width: 30 * s, alignment: .trailing)
                         PaceStatus(window: window, t: t, terse: true).frame(width: (t.english ? 168 : 192) * s, alignment: .trailing)
                     }.font(.system(size: 11 * s)).accessibilityElement(children: .combine)
@@ -325,7 +339,11 @@ struct PaceTile: View {
                     Text(t.step(account.staleReason)).font(.system(size: 11 * s)).lineLimit(1)
                 }
                 if !rest.isEmpty && !account.expired(at: entry.date) {
-                    Text(rest.map { "\(t.shortWindow($0.title)) \(isDue($0, at: entry.date) ? t("等待新資料", "waiting") : percent($0.percentLeft))" }.joined(separator: " · "))
+                    Text(rest.map { quota in
+                        // Which window can't be told, when the line above doesn't already say so for the only one.
+                        let unknown = (rest.count > 1 || !late.isEmpty) && live.contains { $0.title == quota.title && $0.outlook == .unknown }
+                        return "\(t.shortWindow(quota.title)) " + (isDue(quota, at: entry.date) ? account.off ? t("已過重置", "reset") : t("等待新資料", "waiting") : percent(quota.percentLeft) + (unknown ? t("（無法預測）", " (no forecast)") : ""))
+                    }.joined(separator: " · "))
                         .font(.system(size: 11 * s)).foregroundStyle(old ? Ink.secondary : .primary).monospacedDigit().lineLimit(1)
                 }
             }
@@ -333,16 +351,28 @@ struct PaceTile: View {
     }
     /// Other windows of this account that also run out early.
     private func more(_ account: Account) -> Int {
-        account.needsUpdate(at: entry.date) ? 0 : max(0, (entry.pace(account)?.windows.filter { $0.runsOutIn != nil }.count ?? 0) - 1)
+        account.needsUpdate(at: entry.date) ? 0 : max(0, entry.pace(account).filter { $0.order != nil }.count - 1)
     }
 
-    private func shown(_ account: Account) -> AccountPace.Window? { entry.pace(account).map { $0.windows[min($0.worst, $0.windows.count - 1)] } }
+    /// The window to show; none when the account's own reason and next step matter more than an old number.
+    private func shown(_ account: Account) -> LiveWindow? {
+        account.staleReason != nil && account.needsPerson(at: entry.date) ? nil : entry.pace(account).worst
+    }
     /// The medium widget: one line per account, showing its most urgent window.
     private func line(_ account: Account, _ s: CGFloat) -> some View {
         let t = entry.t, old = account.needsUpdate(at: entry.date), more = more(account)
         let window = shown(account)
         // Chinese needs a wider column only when a time has two units.
-        let wide = entry.allOld || entry.accounts.contains { !$0.needsUpdate(at: entry.date) && t.span(shown($0)?.runsOutIn ?? 0).count > 6 }
+        let longest = entry.accounts.filter { !$0.needsUpdate(at: entry.date) }.compactMap { account -> Int? in
+            guard let window = shown(account) else { return nil }
+            switch window.outlook {
+            case .out(let seconds): return t.span(seconds).count
+            case .usedUp: return t.span(window.resetsIn ?? 0).count
+            default: return nil
+            }
+        }.max() ?? 0
+        let wide: CGFloat = longest > 8 ? 114 : longest > 5 || entry.allOld ? 107 : 88
+        let reset = !old && account.usage?.usageRows.contains { isDue($0, at: entry.date) } == true
         return HStack(spacing: 6 * s) {
             AccountName(account: account, name: shortName(account, in: entry.accounts), s: s).frame(width: 78 * s, alignment: .leading)
             if let window {
@@ -351,13 +381,15 @@ struct PaceTile: View {
                     Text(t.shortWindow(window.title)).foregroundStyle(Ink.secondary)
                     if more > 0 { Text("+\(more)").fontWeight(.medium).foregroundStyle(Ink.warn).accessibilityLabel(t("另有 \(more) 個額度也會提早用完", "\(more) more run out early")) }
                 }.lineLimit(1).frame(width: (t.english ? 40 : 34) * s + (entry.accounts.contains { self.more($0) > 0 } ? 18 * s : 0), alignment: .leading)
-                QuotaBar(left: window.percentLeft, ink: Ink(provider: account.provider), timeLeft: old ? nil : 100 - window.elapsedPercent, old: old, level: level).frame(height: 6 * s)
+                QuotaBar(left: window.percentLeft, ink: Ink(provider: account.provider), timeLeft: old ? nil : window.timeLeft, old: old, level: level).frame(height: 6 * s)
                 Text(percent(window.percentLeft)).fontWeight(.semibold).monospacedDigit().lineLimit(1).foregroundStyle(old ? Ink.secondary : level.number).frame(width: 34 * s, alignment: .trailing)
                 Group {
-                    if old && !entry.allOld { attention(account, at: entry.date, t: t) }
-                    else if old { Status(text: t("\(t.span(window.resetsIn))後重置", "Resets \(t.span(window.resetsIn))")) }
+                    if old && (!entry.allOld || account.staleReason != nil) { attention(account, at: entry.date, t: t) }
+                    else if old { Status(text: window.resetsIn.map { t("\(t.span($0))後重置", "Resets \(t.span($0))") } ?? "–") }
+                    // Not on track while another of its windows waits for a first reading.
+                    else if reset && window.outlook == .lasts { Status(text: t("等待新資料", "Waiting")) }
                     else { PaceStatus(window: window, t: t, short: true) }
-                }.frame(width: (t.english ? 86 : wide ? 107 : 88) * s, alignment: .trailing)
+                }.frame(width: (t.english ? 86 : wide) * s, alignment: .trailing)
             } else {
                 let unread = account.usage == nil || account.staleReason != nil
                 let since = t.age(age(account.usage?.updatedAt, at: entry.date) ?? 0)
